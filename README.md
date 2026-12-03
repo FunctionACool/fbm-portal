@@ -1,0 +1,53 @@
+# Portail clients · Functional Body Method (v1)
+
+Portal web para que los clientes de Andrés vean sus ejercicios con video, los marquen como hechos y anoten su dolor (0–10). Andrés gestiona clientes, biblioteca de ejercicios y progreso desde `coach.html`. Las reservas siguen en Setmore.
+
+- **Sin servidor propio:** páginas estáticas (GitHub Pages) + Supabase (base de datos, cuentas, videos) en la región **Canada (Central)**.
+- **Acceso solo por invitación:** nadie puede crear cuenta si Andrés no ha añadido su correo.
+- **Seguridad en la base de datos (RLS):** cada cliente ve solo lo suyo; solo el coach ve todo y sube videos. Probado con usuarios de prueba.
+
+## Archivos
+
+| Archivo | Qué es |
+|---|---|
+| `index.html`, `app.js` | Portal del cliente (FR/EN) |
+| `coach.html`, `coach.js` | Panel de Andrés (FR) |
+| `privacy.html` | Política de confidentialité / Privacy policy (Loi 25) |
+| `config.js` | **Las 2 claves de Supabase van aquí** |
+| `supabase/schema.sql` | Tablas, reglas de seguridad y espacio de videos |
+| `lib.js`, `styles.css`, iconos, `manifest.webmanifest` | Comunes |
+
+## Puesta en marcha (una sola vez)
+
+### 1. Supabase
+1. Crea el proyecto `fbm-portal` en la región **Canada (Central)**, plan Free.
+2. **SQL Editor → New query**: pega todo `supabase/schema.sql`. **Antes de ejecutar**, en la última línea cambia `courriel.andres@exemple.com` por tu correo (en minúsculas). Pulsa **Run**.
+3. **Authentication → URL Configuration**:
+   - Site URL: `https://app.functionalbodymethod.com`
+   - Redirect URLs: añade `https://app.functionalbodymethod.com/**`
+4. **Authentication → Emails (Templates)**: en **Magic Link** y en **Confirm signup**, añade el código al mensaje, por ejemplo:
+   ```html
+   <h2>Votre code de connexion / Your login code</h2>
+   <p style="font-size:28px;letter-spacing:4px"><strong>{{ .Token }}</strong></p>
+   <p>Ou / Or: <a href="{{ .ConfirmationURL }}">ouvrir le portail / open the portal</a></p>
+   ```
+   El cliente escribe el código en el portal. Así funciona también si añadió el portal a la pantalla de inicio del iPhone (allí los enlaces se abren en Safari y no en la app).
+5. **Project Settings → API**: copia la *Project URL* y la clave *anon / publishable* en `config.js`.
+
+### 2. Publicar (GitHub Pages)
+1. Sube estos archivos a un repositorio (p. ej. `FunctionACool/fbm-portal`).
+2. **Settings → Pages**: Source = *Deploy from a branch*, rama `main`, carpeta `/ (root)`.
+3. En **Squarespace → Dominios → DNS**, añade un registro **CNAME**: host `app` → `functionacool.github.io`.
+4. Espera a que GitHub valide el dominio y activa **Enforce HTTPS**.
+
+### 3. Primer uso
+1. Abre `https://app.functionalbodymethod.com`, entra con tu correo y el código recibido, acepta la política.
+2. Ve a **Panneau coach** → **Bibliothèque** → añade ejercicios y sube los videos (máx. 50 MB cada uno; exporta en 720p).
+3. **Clients → + Nouveau client**: nombre y correo. Envía al cliente el enlace del portal.
+4. Cuando el cliente se conecte por primera vez, aparece en tu lista: asígnale ejercicios y escribe su próxima cita.
+
+## Antes de abrirlo a todos los clientes
+- **Correos:** el servicio de correo incluido en Supabase solo envía unos pocos correos por hora y es para pruebas. Configura un SMTP propio (Authentication → SMTP Settings), p. ej. con Resend o el correo de tu dominio, para que los códigos lleguen siempre y desde tu dirección.
+- **Política de privacidad:** completa en `privacy.html` los campos entre corchetes: `[COURRIEL DE CONTACT]`, `[DURÉE]`, `[DATE]`.
+- **Plan gratuito:** 1 GB para videos y pausa del proyecto tras 1 semana sin actividad. Con clientes activos no debería pausarse; si se pausa, se reactiva desde el panel de Supabase.
+- **Borrar un cliente (Loi 25):** botón « Supprimer ce client » en el panel, y luego borrar su cuenta en Supabase → Authentication → Users.
