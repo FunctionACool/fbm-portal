@@ -4,13 +4,13 @@ import { BOOKING_URL } from './config.js';
 
 const T = {
   fr: {
-    eyebrow: 'Espace client privé', exclusive: 'Accès sur invitation · Données hébergées au Canada', privacyShort: 'Confidentialité', allDone: 'Tout est fait. Bravo !', left: (n) => `${n} exercice${n > 1 ? 's' : ''} à faire`,
+    eyebrow: 'Portail client', allDone: 'Tout est fait. Bravo !', left: (n) => `${n} exercice${n > 1 ? 's' : ''} à faire`,
     noAppt: 'Aucun rendez-vous prévu', exercise: 'Exercice', painLow: 'Aucune', painHigh: 'Maximale', save: 'Mettre à jour',
-    tagline: 'Votre corps,<br><em>entre nos séances.</em>',
-    intro: 'Un programme conçu pour vous par Andrés Romero : vos exercices, vos vidéos, votre progression.',
-    email: 'Adresse courriel', sendCode: 'Recevoir mon accès',
-    codeSent: (e) => `Votre lien d’accès vient d’être envoyé à ${e}. Ouvrez-le sur cet appareil. Pensez à vérifier vos indésirables.`,
-    code: 'Code (facultatif)', verify: 'Entrer', otherEmail: 'Utiliser un autre courriel',
+    tagline: 'Votre programme, entre deux séances.',
+    intro: 'Exercices correctifs, vidéos et suivi de votre progression, préparés par Andrés.',
+    email: 'Courriel', sendCode: 'Recevoir mon lien de connexion',
+    codeSent: (e) => `Un courriel a été envoyé à ${e}. Ouvrez le lien qu’il contient sur cet appareil (vérifiez aussi vos indésirables). Si le courriel contient un code, vous pouvez aussi l’entrer ci-dessous.`,
+    code: 'Code (facultatif)', verify: 'Se connecter', otherEmail: 'Utiliser un autre courriel',
     notInvited: "Ce courriel n'a pas encore accès. Écrivez à Andrés pour recevoir une invitation.",
     badCode: 'Code invalide ou expiré. Réessayez ou demandez un nouveau code.',
     privacyNote: 'Aucun mot de passe. Vos données de santé restent confidentielles (Loi 25).',
@@ -27,13 +27,13 @@ const T = {
     notConfigured: "Le portail n'est pas encore configuré (config.js).",
   },
   en: {
-    eyebrow: 'Private client space', exclusive: 'By invitation only · Data hosted in Canada', privacyShort: 'Privacy', allDone: 'All done. Well done!', left: (n) => `${n} exercise${n > 1 ? 's' : ''} to go`,
+    eyebrow: 'Client portal', allDone: 'All done. Well done!', left: (n) => `${n} exercise${n > 1 ? 's' : ''} to go`,
     noAppt: 'No appointment scheduled', exercise: 'Exercise', painLow: 'None', painHigh: 'Worst', save: 'Update',
-    tagline: 'Your body,<br><em>between our sessions.</em>',
-    intro: 'A programme designed for you by Andrés Romero: your exercises, your videos, your progress.',
-    email: 'Email address', sendCode: 'Request access',
-    codeSent: (e) => `Your access link has just been sent to ${e}. Open it on this device. Remember to check your spam folder.`,
-    code: 'Code (optional)', verify: 'Enter', otherEmail: 'Use another email',
+    tagline: 'Your programme, between sessions.',
+    intro: 'Corrective exercises, videos and progress tracking, prepared by Andrés.',
+    email: 'Email', sendCode: 'Send me a login link',
+    codeSent: (e) => `An email was sent to ${e}. Open the link inside it on this device (check your spam folder too). If the email contains a code, you can also enter it below.`,
+    code: 'Code (optional)', verify: 'Log in', otherEmail: 'Use another email',
     notInvited: "This email doesn't have access yet. Contact Andrés for an invitation.",
     badCode: 'Invalid or expired code. Try again or request a new code.',
     privacyNote: 'No password. Your health information stays confidential (Quebec Law 25).',
@@ -75,39 +75,29 @@ const msgBox = () => S.msg ? `<p class="msg ${S.err ? 'err' : ''}" role="status"
 
 // ---------------- Vues ----------------
 
-const ARROW = `<svg width="18" height="10" viewBox="0 0 18 10" aria-hidden="true"><path d="M0 5h16M12 1l4 4-4 4" stroke="currentColor" stroke-width="1.2" fill="none"/></svg>`;
-
 function viewLogin() {
-  const msg = S.msg ? `<p class="lux-msg ${S.err ? 'err' : ''}" role="status">${esc(S.msg)}</p>` : '';
   const form = S.step === 'email'
-    ? `<form id="f-email" class="stack" style="gap:26px">
-        <div class="lux-field"><label for="email">${t('email')}</label>
-        <input class="lux-input" id="email" type="email" autocomplete="email" required placeholder="vous@exemple.com" value="${esc(S.email)}"></div>
-        ${msg}
-        <button class="lux-btn" type="submit">${t('sendCode')} ${ARROW}</button></form>`
-    : `<form id="f-code" class="stack" style="gap:22px">
-        <p class="lux-msg">${esc(t('codeSent', S.email))}</p>
-        ${msg}
-        <div class="lux-field"><label for="code">${t('code')}</label>
-        <input class="lux-input" id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required placeholder="— — — — — —"></div>
-        <button class="lux-btn" type="submit">${t('verify')} ${ARROW}</button>
-        <button class="lux-link" type="button" id="b-other">${t('otherEmail')}</button></form>`;
+    ? `<form id="f-email" class="stack">
+        <label for="email" class="sr" style="position:absolute;left:-9999px">${t('email')}</label>
+        <input class="input" id="email" type="email" autocomplete="email" required placeholder="${t('email')} · vous@exemple.com" value="${esc(S.email)}">
+        <button class="btn" type="submit">${t('sendCode')}</button></form>`
+    : `<form id="f-code" class="stack">
+        <p class="msg" style="background:rgba(20,106,251,.18);color:#fff">${esc(t('codeSent', S.email))}</p>
+        <div class="field"><label for="code" style="color:var(--muted-dark)">${t('code')}</label>
+        <input class="input" id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required></div>
+        <button class="btn" type="submit">${t('verify')}</button>
+        <button class="btn ghost small" type="button" id="b-other">${t('otherEmail')}</button></form>`;
   return `<div class="login">
-    <div class="login-bg" aria-hidden="true"></div>
-    <div class="lux-top"><img src="img/logo-mark-white.png" alt="" width="30" height="27"><span class="lux-name">Functional Body Method</span></div>
-    <div class="stack" style="gap:30px">
-      <div class="lux-body">
-        <p class="lux-eyebrow">${t('eyebrow')}</p>
+    <div class="row"><span class="brand">${LOGO}${WORDMARK}</span>${langToggle()}</div>
+    <div class="stack" style="gap:22px">
+      <div class="stack" style="gap:12px">
+        <p class="eyebrow">${t('eyebrow')}</p>
         <h1>${t('tagline')}</h1>
-        ${S.step === 'email' ? `<p class="lux-lead">${t('intro')}</p>` : ''}
-        ${form}
-        <p class="lux-note">${t('exclusive')}</p>
+        <p class="lead">${t('intro')}</p>
       </div>
-      <div class="lux-foot">
-        <button data-lang="fr" aria-pressed="${S.lang === 'fr'}">Français</button><span class="sep"></span>
-        <button data-lang="en" aria-pressed="${S.lang === 'en'}">English</button><span class="sep"></span>
-        <a href="privacy.html">${t('privacyShort')}</a>
-      </div>
+      ${S.msg ? `<p class="msg ${S.err ? 'err' : ''}" role="status">${esc(S.msg)}</p>` : ''}
+      ${form}
+      <p class="small" style="margin:0;text-align:center;color:#8d97b5;line-height:1.5">${t('privacyNote')}<br><a href="privacy.html" style="color:#c9d0e4">${t('privacy')}</a></p>
     </div>
   </div>`;
 }
