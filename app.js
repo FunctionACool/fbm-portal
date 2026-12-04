@@ -16,7 +16,7 @@ const T = {
     badLogin: 'Courriel ou mot de passe incorrect.', short: 'Le mot de passe doit contenir au moins 8 caractères.',
     exists: 'Un compte existe déjà avec ce courriel. Connectez-vous ou utilisez « Mot de passe oublié ».',
     confirmSent: (e) => `Compte créé. Confirmez-le avec le lien envoyé à ${e}, puis connectez-vous.`,
-    show: 'Afficher', hide: 'Masquer', rate: 'Trop de courriels envoyés pour l’instant. Réessayez dans environ une heure.',
+    show: 'Afficher', hide: 'Masquer', noProfile: 'Votre compte existe, mais votre profil est introuvable. Écrivez à Andrés.', rate: 'Trop de courriels envoyés pour l’instant. Réessayez dans environ une heure.',
     notInvited: "Ce courriel n'a pas encore accès. Écrivez à Andrés pour recevoir une invitation.",
     privacyNote: 'Accès sur invitation. Vos données de santé restent confidentielles (Loi 25).',
     consentTitle: 'Avant de commencer',
@@ -44,7 +44,7 @@ const T = {
     badLogin: 'Incorrect email or password.', short: 'Password must be at least 8 characters.',
     exists: 'An account already exists for this email. Log in or use “Forgot password”.',
     confirmSent: (e) => `Account created. Confirm it with the link sent to ${e}, then log in.`,
-    show: 'Show', hide: 'Hide', rate: 'Too many emails sent for now. Please try again in about an hour.',
+    show: 'Show', hide: 'Hide', noProfile: 'Your account exists but your profile could not be found. Please contact Andrés.', rate: 'Too many emails sent for now. Please try again in about an hour.',
     notInvited: "This email doesn't have access yet. Contact Andrés for an invitation.",
     privacyNote: 'By invitation only. Your health information stays confidential (Quebec Law 25).',
     consentTitle: 'Before you start',
@@ -224,7 +224,11 @@ function render() {
   document.documentElement.lang = S.lang;
   if (!configured) { el.innerHTML = `<p class="msg err" style="margin:24px">${T.fr.notConfigured}</p>`; return; }
   if (!S.user || S.recovery) el.innerHTML = viewLogin();
-  else if (!S.profile) el.innerHTML = '<p style="padding:24px">…</p>';
+  else if (!S.profile) el.innerHTML = S.loadError
+    ? `<div class="section" style="padding-top:48px"><p class="msg err">${esc(S.loadError)}</p>
+       <p class="small muted">${esc(S.user.email || '')}</p>
+       <button class="btn outline" id="b-logout" style="margin-top:12px">${t('logout')}</button></div>`
+    : '<p style="padding:24px">…</p>';
   else if (!S.profile.consent_at) el.innerHTML = viewConsent();
   else {
     const m = location.hash.match(/^#exo\/([0-9a-f-]{36})$/);
@@ -237,8 +241,12 @@ function render() {
 
 async function loadAll() {
   const uid = S.user.id;
-  const { data: prof, error } = await sb.from('profiles').select('*').eq('id', uid).single();
-  if (error) { S.msg = t('error'); S.err = true; return render(); }
+  const { data: prof, error } = await sb.from('profiles').select('*').eq('id', uid).maybeSingle();
+  if (error || !prof) {
+    S.loadError = error ? error.message : t('noProfile');
+    return render();
+  }
+  S.loadError = null;
   S.profile = prof;
   if (!localStorage.getItem('fbm-lang') && prof.lang) S.lang = prof.lang;
   const { data: items } = await sb.from('assignments')
