@@ -16,7 +16,7 @@ const T = {
     badLogin: 'Courriel ou mot de passe incorrect.', short: 'Le mot de passe doit contenir au moins 8 caractères.',
     exists: 'Un compte existe déjà avec ce courriel. Connectez-vous ou utilisez « Mot de passe oublié ».',
     confirmSent: (e) => `Compte créé. Confirmez-le avec le lien envoyé à ${e}, puis connectez-vous.`,
-    show: 'Afficher', hide: 'Masquer',
+    show: 'Afficher', hide: 'Masquer', rate: 'Trop de courriels envoyés pour l’instant. Réessayez dans environ une heure.',
     notInvited: "Ce courriel n'a pas encore accès. Écrivez à Andrés pour recevoir une invitation.",
     privacyNote: 'Accès sur invitation. Vos données de santé restent confidentielles (Loi 25).',
     consentTitle: 'Avant de commencer',
@@ -44,7 +44,7 @@ const T = {
     badLogin: 'Incorrect email or password.', short: 'Password must be at least 8 characters.',
     exists: 'An account already exists for this email. Log in or use “Forgot password”.',
     confirmSent: (e) => `Account created. Confirm it with the link sent to ${e}, then log in.`,
-    show: 'Show', hide: 'Hide',
+    show: 'Show', hide: 'Hide', rate: 'Too many emails sent for now. Please try again in about an hour.',
     notInvited: "This email doesn't have access yet. Contact Andrés for an invitation.",
     privacyNote: 'By invitation only. Your health information stays confidential (Quebec Law 25).',
     consentTitle: 'Before you start',
@@ -308,7 +308,7 @@ el.addEventListener('submit', async (e) => {
   btn.disabled = true;
   S.msg = ''; S.err = false;
   const val = (id) => f.querySelector(id)?.value.trim() ?? '';
-  const fail = (m) => { S.msg = m; S.err = true; return render(); };
+  const fail = (m) => { S.msg = /rate limit/i.test(m) ? t('rate') : m; S.err = true; return render(); };
   if (f.id === 'f-login') {
     S.email = val('#email').toLowerCase();
     const { error } = await sb.auth.signInWithPassword({ email: S.email, password: f.querySelector('#pw').value });
