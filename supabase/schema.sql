@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Functional Body Method · Portail clients · schéma Supabase (v1)
 -- À coller UNE fois dans Supabase → SQL Editor → New query → Run.
--- AVANT d'exécuter : remplacez functionalbodymethod@gmail.com (en bas).
+-- Compte coach déjà configuré : functionalbodymethod@gmail.com (en bas).
 -- =====================================================================
 
 -- ---------- Tables ----------------------------------------------------
