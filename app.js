@@ -4,10 +4,10 @@ import { BOOKING_URL } from './config.js';
 
 const T = {
   fr: {
-    eyebrow: 'Espace privé · Sur invitation', privacyShort: 'Confidentialité', allDone: 'Tout est fait. Bravo !', left: (n) => `${n} exercice${n > 1 ? 's' : ''} à faire`,
+    eyebrow: 'Espace client privé', exclusive: 'Accès sur invitation · Données hébergées au Canada', privacyShort: 'Confidentialité', allDone: 'Tout est fait. Bravo !', left: (n) => `${n} exercice${n > 1 ? 's' : ''} à faire`,
     noAppt: 'Aucun rendez-vous prévu', exercise: 'Exercice', painLow: 'Aucune', painHigh: 'Maximale', save: 'Mettre à jour',
     tagline: 'Votre corps,<br><em>entre nos séances.</em>',
-    intro: 'Vos exercices, vos vidéos et votre progression, conçus pour vous par Andrés Romero.',
+    intro: 'Un programme conçu pour vous par Andrés Romero : vos exercices, vos vidéos, votre progression.',
     email: 'Adresse courriel', sendCode: 'Recevoir mon accès',
     codeSent: (e) => `Votre lien d’accès vient d’être envoyé à ${e}. Ouvrez-le sur cet appareil. Pensez à vérifier vos indésirables.`,
     code: 'Code (facultatif)', verify: 'Entrer', otherEmail: 'Utiliser un autre courriel',
@@ -27,10 +27,10 @@ const T = {
     notConfigured: "Le portail n'est pas encore configuré (config.js).",
   },
   en: {
-    eyebrow: 'Private space · By invitation', privacyShort: 'Privacy', allDone: 'All done. Well done!', left: (n) => `${n} exercise${n > 1 ? 's' : ''} to go`,
+    eyebrow: 'Private client space', exclusive: 'By invitation only · Data hosted in Canada', privacyShort: 'Privacy', allDone: 'All done. Well done!', left: (n) => `${n} exercise${n > 1 ? 's' : ''} to go`,
     noAppt: 'No appointment scheduled', exercise: 'Exercise', painLow: 'None', painHigh: 'Worst', save: 'Update',
     tagline: 'Your body,<br><em>between our sessions.</em>',
-    intro: 'Your exercises, videos and progress, designed for you by Andrés Romero.',
+    intro: 'A programme designed for you by Andrés Romero: your exercises, your videos, your progress.',
     email: 'Email address', sendCode: 'Request access',
     codeSent: (e) => `Your access link has just been sent to ${e}. Open it on this device. Remember to check your spam folder.`,
     code: 'Code (optional)', verify: 'Enter', otherEmail: 'Use another email',
@@ -101,6 +101,7 @@ function viewLogin() {
         <h1>${t('tagline')}</h1>
         ${S.step === 'email' ? `<p class="lux-lead">${t('intro')}</p>` : ''}
         ${form}
+        <p class="lux-note">${t('exclusive')}</p>
       </div>
       <div class="lux-foot">
         <button data-lang="fr" aria-pressed="${S.lang === 'fr'}">Français</button><span class="sep"></span>
