@@ -1,5 +1,5 @@
 // Panneau coach · Functional Body Method (français seulement)
-import { sb, configured, esc, daysAgo, LOGO } from './lib.js';
+import { sb, configured, esc, daysAgo, LOGO, WORDMARK } from './lib.js';
 import { BOOKING_URL } from './config.js';
 
 const el = document.getElementById('app');
@@ -57,7 +57,7 @@ function adherence(clientId) {
 
 function nav() {
   const b = (tab, label) => `<button data-tab="${tab}" ${S.tab === tab ? 'aria-current="page"' : ''}>${label}</button>`;
-  return `<nav><div class="brand">${LOGO}<span>Functional<br>Body Method</span></div>
+  return `<nav><span class="brand">${LOGO}${WORDMARK}</span>
     <div class="links">${b('clients', 'Clients')}${b('library', "Bibliothèque d'exercices")}
       <a href="${BOOKING_URL}" target="_blank" rel="noopener">Agenda (Setmore) ↗</a>
       <a href="index.html">Voir le portail client</a>

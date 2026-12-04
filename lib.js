@@ -28,7 +28,9 @@ export function daysAgo(n) {
   return localDate(d);
 }
 
-export const LOGO = `<svg class="logo" width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="6" fill="#146afb"/><path d="M20 6 L11 20 H18 L16 30 L25 15 H18 Z" fill="#fff"/></svg>`;
+export const LOGO = `<img class="logo" src="img/logo-mark-white.png" alt="" width="34" height="31">`;
+export const LOGO_DARK = `<img class="logo" src="img/logo-mark.png" alt="" width="34" height="31">`;
+export const WORDMARK = `<span class="wordmark"><b>Functional</b> Body <b>Method</b></span>`;
 
 export const ICON_PLAY = `<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="#fff"/></svg>`;
 export const ICON_CHECK = `<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/></svg>`;
