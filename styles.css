@@ -65,16 +65,16 @@ textarea.input { height: auto; min-height: 90px; padding: 12px 16px; }
 
 /* Connexion · espace privé */
 .login { flex: 1; position: relative; overflow: hidden; gap: 44px; color: #f3f1ec; background: #07080d; display: flex; flex-direction: column; justify-content: space-between; padding: calc(env(safe-area-inset-top) + 26px) 28px calc(env(safe-area-inset-bottom) + 22px); min-height: 100vh; min-height: 100dvh; }
-.login-bg { position: absolute; inset: -4%; background: url(img/login.webp) center 18% / cover no-repeat; filter: grayscale(.55) contrast(1.08) brightness(.78); animation: lux-zoom 24s ease-out both; }
-.login::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(7, 8, 13, .72) 0%, rgba(7, 8, 13, .1) 24%, rgba(7, 8, 13, .2) 40%, rgba(7, 8, 13, .9) 62%, #07080d 80%); }
+.login-bg { position: absolute; left: 0; right: 0; top: 0; height: 56%; background: url(img/login.webp) var(--photo-pos, 60% center) / cover no-repeat; filter: grayscale(.5) contrast(1.06) brightness(.82); animation: lux-zoom 24s ease-out both; transform-origin: 50% 40%; }
+.login::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 57%; background: linear-gradient(180deg, rgba(7, 8, 13, .7) 0%, rgba(7, 8, 13, 0) 26%, rgba(7, 8, 13, 0) 62%, #07080d 100%); }
 .login > :not(.login-bg) { position: relative; z-index: 1; }
 .lux-top { display: flex; flex-direction: column; align-items: center; gap: 14px; animation: lux-in 1.2s .1s ease both; }
 .lux-top img { width: 30px; height: auto; opacity: .95; }
 .lux-name { font: 300 11px Saira, sans-serif; letter-spacing: .42em; text-transform: uppercase; padding-left: .42em; color: #f3f1ec; }
-.lux-body { display: flex; flex-direction: column; gap: 26px; animation: lux-in 1.3s .35s ease both; }
+.lux-body { display: flex; flex-direction: column; gap: 22px; animation: lux-in 1.3s .35s ease both; }
 .lux-eyebrow { display: flex; align-items: center; gap: 14px; font: 400 10.5px Saira, sans-serif; letter-spacing: .38em; text-transform: uppercase; color: #c9c5bb; margin: 0; }
 .lux-eyebrow::before { content: ""; width: 28px; height: 1px; background: var(--blue); }
-.login h1 { font: 200 42px/1.06 Saira, sans-serif; letter-spacing: -.01em; margin: 0; color: #fbfaf7; }
+.login h1 { font: 200 38px/1.08 Saira, sans-serif; letter-spacing: -.01em; margin: 0; color: #fbfaf7; }
 .login h1 em { font-style: normal; font-weight: 500; }
 .lux-lead { margin: 0; font: 300 15px/1.7 Figtree, sans-serif; color: #b7b4ac; max-width: 34ch; }
 .lux-field { position: relative; display: flex; flex-direction: column; gap: 8px; }
