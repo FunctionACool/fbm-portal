@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Functional Body Method · Portail clients · schéma Supabase (v1)
 -- À coller UNE fois dans Supabase → SQL Editor → New query → Run.
--- AVANT d'exécuter : remplacez courriel.andres@exemple.com (en bas).
+-- AVANT d'exécuter : remplacez functionalbodymethod@gmail.com (en bas).
 -- =====================================================================
 
 -- ---------- Tables ----------------------------------------------------
@@ -198,4 +198,4 @@ create policy videos_delete on storage.objects
 -- ---------- Compte coach ----------------------------------------------
 -- Remplacez par le courriel d'Andrés (en minuscules) AVANT d'exécuter.
 insert into public.invites (email, full_name, is_coach)
-values ('courriel.andres@exemple.com', 'Andrés Romero', true);
+values ('functionalbodymethod@gmail.com', 'Andrés Romero', true);
