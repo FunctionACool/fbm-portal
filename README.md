@@ -25,13 +25,8 @@ Portal web para que los clientes de Andrés vean sus ejercicios con video, los m
 3. **Authentication → URL Configuration**:
    - Site URL: `https://app.functionalbodymethod.com`
    - Redirect URLs: añade `https://app.functionalbodymethod.com/**`
-4. **Authentication → Emails (Templates)**: en **Magic Link** y en **Confirm signup**, añade el código al mensaje, por ejemplo:
-   ```html
-   <h2>Votre code de connexion / Your login code</h2>
-   <p style="font-size:28px;letter-spacing:4px"><strong>{{ .Token }}</strong></p>
-   <p>Ou / Or: <a href="{{ .ConfirmationURL }}">ouvrir le portail / open the portal</a></p>
-   ```
-   El cliente escribe el código en el portal. Así funciona también si añadió el portal a la pantalla de inicio del iPhone (allí los enlaces se abren en Safari y no en la app).
+4. **Authentication → Sign In / Providers → Email**: desactiva **Confirm email** y guarda. Así el cliente entra en cuanto crea su cuenta (solo pueden crearla los correos que invitaste).
+   El acceso es con **correo + contraseña**. « Mot de passe oublié » envía un enlace por correo para elegir una nueva.
 5. **Project Settings → API**: copia la *Project URL* y la clave *anon / publishable* en `config.js`.
 
 ### 2. Publicar (GitHub Pages)

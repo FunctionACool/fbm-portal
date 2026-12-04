@@ -8,12 +8,17 @@ const T = {
     noAppt: 'Aucun rendez-vous prévu', exercise: 'Exercice', painLow: 'Aucune', painHigh: 'Maximale', save: 'Mettre à jour',
     tagline: 'Votre programme, entre deux séances.',
     intro: 'Exercices correctifs, vidéos et suivi de votre progression, préparés par Andrés.',
-    email: 'Courriel', sendCode: 'Recevoir mon lien de connexion',
-    codeSent: (e) => `Un courriel a été envoyé à ${e}. Ouvrez le lien qu’il contient sur cet appareil (vérifiez aussi vos indésirables). Si le courriel contient un code, vous pouvez aussi l’entrer ci-dessous.`,
-    code: 'Code (facultatif)', verify: 'Se connecter', otherEmail: 'Utiliser un autre courriel',
+    email: 'Courriel', password: 'Mot de passe', newPassword: 'Choisissez un mot de passe (8 caractères min.)',
+    login: 'Se connecter', signup: 'Créer mon compte', forgot: 'Mot de passe oublié ?',
+    toSignup: 'Première visite ? Créer mon compte', toLogin: 'J’ai déjà un compte · Se connecter',
+    sendReset: 'Recevoir un lien de réinitialisation', resetSent: (e) => `Un lien pour choisir un nouveau mot de passe a été envoyé à ${e}. Ouvrez-le sur cet appareil.`,
+    resetTitle: 'Nouveau mot de passe', saveNew: 'Enregistrer et entrer',
+    badLogin: 'Courriel ou mot de passe incorrect.', short: 'Le mot de passe doit contenir au moins 8 caractères.',
+    exists: 'Un compte existe déjà avec ce courriel. Connectez-vous ou utilisez « Mot de passe oublié ».',
+    confirmSent: (e) => `Compte créé. Confirmez-le avec le lien envoyé à ${e}, puis connectez-vous.`,
+    show: 'Afficher', hide: 'Masquer',
     notInvited: "Ce courriel n'a pas encore accès. Écrivez à Andrés pour recevoir une invitation.",
-    badCode: 'Code invalide ou expiré. Réessayez ou demandez un nouveau code.',
-    privacyNote: 'Aucun mot de passe. Vos données de santé restent confidentielles (Loi 25).',
+    privacyNote: 'Accès sur invitation. Vos données de santé restent confidentielles (Loi 25).',
     consentTitle: 'Avant de commencer',
     consentText: "Ce portail conserve vos exercices, les exercices faits et le niveau de douleur que vous indiquez. Seul Andrés Romero y a accès, uniquement pour adapter votre suivi. Les données sont hébergées au Canada. Vous pouvez demander leur suppression en tout temps.",
     consentBox: "J'ai lu la politique de confidentialité et j'accepte que ces renseignements soient conservés.",
@@ -31,12 +36,17 @@ const T = {
     noAppt: 'No appointment scheduled', exercise: 'Exercise', painLow: 'None', painHigh: 'Worst', save: 'Update',
     tagline: 'Your programme, between sessions.',
     intro: 'Corrective exercises, videos and progress tracking, prepared by Andrés.',
-    email: 'Email', sendCode: 'Send me a login link',
-    codeSent: (e) => `An email was sent to ${e}. Open the link inside it on this device (check your spam folder too). If the email contains a code, you can also enter it below.`,
-    code: 'Code (optional)', verify: 'Log in', otherEmail: 'Use another email',
+    email: 'Email', password: 'Password', newPassword: 'Choose a password (8+ characters)',
+    login: 'Log in', signup: 'Create my account', forgot: 'Forgot password?',
+    toSignup: 'First visit? Create my account', toLogin: 'I already have an account · Log in',
+    sendReset: 'Send me a reset link', resetSent: (e) => `A link to choose a new password was sent to ${e}. Open it on this device.`,
+    resetTitle: 'New password', saveNew: 'Save and continue',
+    badLogin: 'Incorrect email or password.', short: 'Password must be at least 8 characters.',
+    exists: 'An account already exists for this email. Log in or use “Forgot password”.',
+    confirmSent: (e) => `Account created. Confirm it with the link sent to ${e}, then log in.`,
+    show: 'Show', hide: 'Hide',
     notInvited: "This email doesn't have access yet. Contact Andrés for an invitation.",
-    badCode: 'Invalid or expired code. Try again or request a new code.',
-    privacyNote: 'No password. Your health information stays confidential (Quebec Law 25).',
+    privacyNote: 'By invitation only. Your health information stays confidential (Quebec Law 25).',
     consentTitle: 'Before you start',
     consentText: 'This portal stores your exercises, the exercises you complete and the pain level you report. Only Andrés Romero can see them, solely to adapt your care. Data is hosted in Canada. You can ask for it to be deleted at any time.',
     consentBox: 'I have read the privacy policy and agree that this information may be stored.',
@@ -54,7 +64,7 @@ const T = {
 const el = document.getElementById('app');
 const S = {
   lang: localStorage.getItem('fbm-lang') || (navigator.language.startsWith('en') ? 'en' : 'fr'),
-  user: null, profile: null, items: [], logs: {}, email: '', step: 'email', msg: '', err: false,
+  user: null, profile: null, items: [], logs: {}, email: '', mode: 'login', recovery: false, showPw: false, msg: '', err: false,
   pain: {}, videoUrls: {},
 };
 const t = (k, ...a) => { const v = T[S.lang][k]; return typeof v === 'function' ? v(...a) : v; };
@@ -76,17 +86,29 @@ const msgBox = () => S.msg ? `<p class="msg ${S.err ? 'err' : ''}" role="status"
 // ---------------- Vues ----------------
 
 function viewLogin() {
-  const form = S.step === 'email'
-    ? `<form id="f-email" class="stack">
-        <label for="email" class="sr" style="position:absolute;left:-9999px">${t('email')}</label>
-        <input class="input" id="email" type="email" autocomplete="email" required placeholder="${t('email')} · vous@exemple.com" value="${esc(S.email)}">
-        <button class="btn" type="submit">${t('sendCode')}</button></form>`
-    : `<form id="f-code" class="stack">
-        <p class="msg" style="background:rgba(20,106,251,.18);color:#fff">${esc(t('codeSent', S.email))}</p>
-        <div class="field"><label for="code" style="color:var(--muted-dark)">${t('code')}</label>
-        <input class="input" id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" required></div>
-        <button class="btn" type="submit">${t('verify')}</button>
-        <button class="btn ghost small" type="button" id="b-other">${t('otherEmail')}</button></form>`;
+  const m = S.recovery ? 'reset' : S.mode;
+  const emailField = `<label for="email" style="position:absolute;left:-9999px">${t('email')}</label>
+    <input class="input" id="email" type="email" autocomplete="email" required placeholder="${t('email')}" value="${esc(S.email)}">`;
+  const pwField = (ac, ph) => `<div style="position:relative">
+    <label for="pw" style="position:absolute;left:-9999px">${ph}</label>
+    <input class="input" id="pw" type="${S.showPw ? 'text' : 'password'}" autocomplete="${ac}" required minlength="${ac === 'current-password' ? 1 : 8}" placeholder="${ph}" style="padding-right:96px">
+    <button type="button" id="b-showpw" style="position:absolute;right:6px;top:5px;height:44px;padding:0 12px;background:none;border:0;color:#c9d0e4;font-size:14px">${S.showPw ? t('hide') : t('show')}</button></div>`;
+  const link = (id, label) => `<button type="button" id="${id}" style="background:none;border:0;color:#c9d0e4;padding:10px 4px;font-size:15px">${label}</button>`;
+  const forms = {
+    login: `<form id="f-login" class="stack">${emailField}${pwField('current-password', t('password'))}
+        <button class="btn" type="submit">${t('login')}</button>
+        <div class="row" style="justify-content:space-between">${link('b-forgot', t('forgot'))}</div>
+        <button class="btn ghost small" type="button" id="b-tosignup">${t('toSignup')}</button></form>`,
+    signup: `<form id="f-signup" class="stack">${emailField}${pwField('new-password', t('newPassword'))}
+        <button class="btn" type="submit">${t('signup')}</button>
+        <button class="btn ghost small" type="button" id="b-tologin">${t('toLogin')}</button></form>`,
+    forgot: `<form id="f-forgot" class="stack">${emailField}
+        <button class="btn" type="submit">${t('sendReset')}</button>
+        <button class="btn ghost small" type="button" id="b-tologin">${t('toLogin')}</button></form>`,
+    reset: `<form id="f-reset" class="stack"><strong style="font-size:18px">${t('resetTitle')}</strong>${pwField('new-password', t('newPassword'))}
+        <button class="btn" type="submit">${t('saveNew')}</button></form>`,
+  };
+  const form = forms[m];
   return `<div class="login">
     <div class="row"><span class="brand">${LOGO}${WORDMARK}</span>${langToggle()}</div>
     <div class="stack" style="gap:22px">
@@ -201,7 +223,7 @@ function viewExo(id) {
 function render() {
   document.documentElement.lang = S.lang;
   if (!configured) { el.innerHTML = `<p class="msg err" style="margin:24px">${T.fr.notConfigured}</p>`; return; }
-  if (!S.user) el.innerHTML = viewLogin();
+  if (!S.user || S.recovery) el.innerHTML = viewLogin();
   else if (!S.profile) el.innerHTML = '<p style="padding:24px">…</p>';
   else if (!S.profile.consent_at) el.innerHTML = viewConsent();
   else {
@@ -249,7 +271,17 @@ el.addEventListener('click', async (e) => {
     S.pain[id] = Number(b.dataset.pain);
     return render();
   }
-  if (b.id === 'b-other') { S.step = 'email'; S.msg = ''; return render(); }
+  if (['b-forgot', 'b-tosignup', 'b-tologin'].includes(b.id)) {
+    const em = el.querySelector('#email');
+    if (em) S.email = em.value.trim();
+    S.mode = { 'b-forgot': 'forgot', 'b-tosignup': 'signup', 'b-tologin': 'login' }[b.id];
+    S.msg = ''; S.err = false; return render();
+  }
+  if (b.id === 'b-showpw') {
+    const pw = el.querySelector('#pw');
+    S.showPw = !S.showPw; pw.type = S.showPw ? 'text' : 'password'; b.textContent = S.showPw ? t('hide') : t('show');
+    return;
+  }
   if (b.id === 'b-logout') { await sb.auth.signOut(); return; }
   if (b.id === 'b-done') {
     const id = b.dataset.id;
@@ -275,21 +307,42 @@ el.addEventListener('submit', async (e) => {
   const btn = f.querySelector('button[type=submit]');
   btn.disabled = true;
   S.msg = ''; S.err = false;
-  if (f.id === 'f-email') {
-    S.email = f.querySelector('#email').value.trim().toLowerCase();
-    const { error } = await sb.auth.signInWithOtp({
-      email: S.email,
-      options: { shouldCreateUser: true, emailRedirectTo: location.origin + location.pathname },
-    });
-    if (error) { S.msg = /invit|database|saving new user/i.test(error.message) ? t('notInvited') : `${t('error')} (${error.message})`; S.err = true; }
-    else S.step = 'code';
-    return render();
-  }
-  if (f.id === 'f-code') {
-    const token = f.querySelector('#code').value.trim();
-    const { error } = await sb.auth.verifyOtp({ email: S.email, token, type: 'email' });
-    if (error) { S.msg = t('badCode'); S.err = true; return render(); }
+  const val = (id) => f.querySelector(id)?.value.trim() ?? '';
+  const fail = (m) => { S.msg = m; S.err = true; return render(); };
+  if (f.id === 'f-login') {
+    S.email = val('#email').toLowerCase();
+    const { error } = await sb.auth.signInWithPassword({ email: S.email, password: f.querySelector('#pw').value });
+    if (error) return fail(/confirm/i.test(error.message) ? t('confirmSent', S.email) : t('badLogin'));
     return; // onAuthStateChange prend le relais
+  }
+  if (f.id === 'f-signup') {
+    S.email = val('#email').toLowerCase();
+    const password = f.querySelector('#pw').value;
+    if (password.length < 8) return fail(t('short'));
+    const { data, error } = await sb.auth.signUp({ email: S.email, password, options: { emailRedirectTo: location.origin + location.pathname } });
+    if (error) {
+      if (/invit|database|saving new user/i.test(error.message)) return fail(t('notInvited'));
+      if (/registered|exists/i.test(error.message)) return fail(t('exists'));
+      return fail(`${t('error')} (${error.message})`);
+    }
+    // Courriel déjà inscrit : Supabase renvoie un utilisateur sans identité.
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) return fail(t('exists'));
+    if (!data.session) { S.mode = 'login'; S.msg = t('confirmSent', S.email); S.err = false; return render(); }
+    return;
+  }
+  if (f.id === 'f-forgot') {
+    S.email = val('#email').toLowerCase();
+    const { error } = await sb.auth.resetPasswordForEmail(S.email, { redirectTo: location.origin + location.pathname });
+    if (error) return fail(`${t('error')} (${error.message})`);
+    S.mode = 'login'; S.msg = t('resetSent', S.email); S.err = false; return render();
+  }
+  if (f.id === 'f-reset') {
+    const password = f.querySelector('#pw').value;
+    if (password.length < 8) return fail(t('short'));
+    const { error } = await sb.auth.updateUser({ password });
+    if (error) return fail(`${t('error')} (${error.message})`);
+    S.recovery = false; S.msg = '';
+    return loadAll();
   }
   if (f.id === 'f-consent') {
     const now = new Date().toISOString();
@@ -307,10 +360,11 @@ window.addEventListener('hashchange', render);
 if (configured) {
   sb.auth.onAuthStateChange((event, session) => {
     const u = session?.user || null;
+    if (event === 'PASSWORD_RECOVERY') { S.recovery = true; S.user = u; S.profile = null; S.msg = ''; return render(); }
     if (u && S.user?.id === u.id && S.profile) return; // simple rafraîchissement de jeton
     S.user = u; S.profile = null;
     // setTimeout : ne pas appeler Supabase à l'intérieur du rappel (évite un blocage connu).
-    if (u) { S.step = 'email'; S.msg = ''; setTimeout(loadAll, 0); } else render();
+    if (u) { S.msg = ''; setTimeout(loadAll, 0); } else render();
   });
 }
 render();
