@@ -64,7 +64,7 @@ textarea.input { height: auto; min-height: 90px; padding: 12px 16px; }
 .msg.err { background: #fdeee6; color: var(--warn); }
 
 /* Connexion */
-.login { flex: 1; position: relative; color: #fff; display: flex; flex-direction: column; justify-content: space-between; gap: 28px; padding: calc(env(safe-area-inset-top) + 22px) 22px calc(env(safe-area-inset-bottom) + 26px); background: var(--ink) url(img/login.webp) var(--photo-pos, center 0%) / cover no-repeat; }
+.login { flex: 1; position: relative; color: #fff; display: flex; flex-direction: column; justify-content: space-between; gap: 28px; padding: calc(env(safe-area-inset-top) + 22px) 22px calc(env(safe-area-inset-bottom) + 26px); background: var(--ink) url(img/login.webp) var(--photo-pos, 43% 0) / var(--photo-size, auto 60%) no-repeat; }
 .login::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(9, 11, 24, .55) 0%, rgba(9, 11, 24, .25) 28%, rgba(9, 11, 24, .88) 58%, #090b18 78%); }
 .login > * { position: relative; }
 .login h1 { font-size: 40px; line-height: 1.02; font-weight: 700; }
