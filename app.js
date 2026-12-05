@@ -1,6 +1,13 @@
 // Portail client · Functional Body Method
 import { sb, configured, esc, localDate, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js';
 import { BOOKING_URL } from './config.js';
+import { startPsy } from './psy.js';
+
+// Aperçu du fond animé : ?fond=psy (mémorisé sur cet appareil ; ?fond=photo pour revenir).
+const fondParam = new URLSearchParams(location.search).get('fond');
+try { if (fondParam) localStorage.setItem('fbm-fond', fondParam); } catch (_) {}
+const PSY = (fondParam || (() => { try { return localStorage.getItem('fbm-fond'); } catch (_) { return null; } })()) === 'psy';
+if (PSY) startPsy();
 
 const T = {
   fr: {
@@ -109,7 +116,7 @@ function viewLogin() {
         <button class="btn" type="submit">${t('saveNew')}</button></form>`,
   };
   const form = forms[m];
-  return `<div class="login">
+  return `<div class="login${PSY ? ' psy-on' : ''}">${PSY ? '<canvas class="psy" aria-hidden="true"></canvas>' : ''}
     <div class="row"><span class="brand">${LOGO}${WORDMARK}</span>${langToggle()}</div>
     <div class="stack" style="gap:22px">
       <div class="stack" style="gap:12px">
