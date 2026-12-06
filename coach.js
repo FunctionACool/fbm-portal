@@ -457,7 +457,7 @@ dlg.addEventListener('submit', async (ev) => {
       status.textContent = 'Envoi de la vidéo… (gardez cette page ouverte)';
       const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '');
       const path = `${id}/${Date.now()}.${ext}`;
-      const { error } = await sb.storage.from('videos').upload(path, file, { contentType: file.type || 'video/mp4' });
+      const { error } = await sb.storage.from('videos').upload(path, file, { contentType: file.type || 'video/mp4', cacheControl: '604800' });
       if (error) { status.textContent = `Erreur vidéo : ${error.message}`; btn.disabled = false; return; }
       const old = S.exercises.find((x) => x.id === id)?.video_path;
       await sb.from('exercises').update({ video_path: path }).eq('id', id);

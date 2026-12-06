@@ -30,6 +30,7 @@ const T = {
     consentText: "Ce portail conserve vos exercices, les exercices faits et le niveau de douleur que vous indiquez. Seul Andrés Romero y a accès, uniquement pour adapter votre suivi. Les données sont hébergées au Canada. Vous pouvez demander leur suppression en tout temps.",
     consentBox: "J'ai lu la politique de confidentialité et j'accepte que ces renseignements soient conservés.",
     privacy: 'Politique de confidentialité', accept: 'Continuer',
+    installTitle: 'Installez l’app sur votre téléphone', installAndroid: 'Elle s’ouvrira en plein écran et vous resterez connecté.', installBtn: 'Installer', installMenu: 'Ouvrez le menu ⋮ du navigateur, puis « Ajouter à l’écran d’accueil ». Vous resterez connecté et l’app s’ouvrira en plein écran.', installIOS: 'Touchez le bouton Partager, puis « Sur l’écran d’accueil ». Vous resterez connecté et l’app s’ouvrira en plein écran.', later: 'Plus tard',
     hello: 'Bonjour', today: "Exercices d'aujourd'hui", session: "Séance du jour",
     tabExos: 'Exercices', tabNotes: 'Notes', tabSessions: 'Séances', tabProgress: 'Progrès',
     notesTitle: 'Notes d’Andrés', noNotes: 'Les notes et conseils d’Andrés apparaîtront ici.',
@@ -65,6 +66,7 @@ const T = {
     consentText: 'This portal stores your exercises, the exercises you complete and the pain level you report. Only Andrés Romero can see them, solely to adapt your care. Data is hosted in Canada. You can ask for it to be deleted at any time.',
     consentBox: 'I have read the privacy policy and agree that this information may be stored.',
     privacy: 'Privacy policy', accept: 'Continue',
+    installTitle: 'Install the app on your phone', installAndroid: 'It will open full screen and keep you logged in.', installBtn: 'Install', installMenu: 'Open the browser menu ⋮, then “Add to Home screen”. You will stay logged in and the app will open full screen.', installIOS: 'Tap the Share button, then “Add to Home Screen”. You will stay logged in and the app will open full screen.', later: 'Later',
     hello: 'Hello', today: "Today's exercises", session: "Today's session",
     tabExos: 'Exercises', tabNotes: 'Notes', tabSessions: 'Sessions', tabProgress: 'Progress',
     notesTitle: 'Notes from Andrés', noNotes: 'Notes and advice from Andrés will appear here.',
@@ -193,6 +195,22 @@ function hero(inner) {
       <div class="row" style="flex-wrap:nowrap"><span class="brand">${LOGO}${WORDMARK}</span>${langToggle()}</div>${inner}</div>`;
 }
 
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; if (S.profile) render(); });
+const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+function installCard() {
+  let off = false;
+  try { off = localStorage.getItem('fbm-install-off') === '1'; } catch (_) {}
+  if (standalone() || off) return '';
+  return `<div class="section"><div class="card stack" style="gap:10px;border:1px solid var(--blue-soft)">
+      <strong>${t('installTitle')}</strong>
+      <p class="small muted" style="margin:0;line-height:1.5">${isIOS ? t('installIOS') : installEvt ? t('installAndroid') : t('installMenu')}</p>
+      <div class="row" style="justify-content:flex-start;gap:8px">
+        ${!isIOS && installEvt ? `<button class="btn small" id="b-install">${t('installBtn')}</button>` : ''}
+        <button class="btn outline small" id="b-install-off">${t('later')}</button></div></div></div>`;
+}
+
 function tabExos() {
   const p = S.profile;
   const total = S.items.length;
@@ -212,7 +230,7 @@ function tabExos() {
       <div class="today">${ring(done, total)}
         <div class="stack" style="gap:4px"><strong style="font-size:17px">${t('session')}</strong>
         <span class="small" style="color:var(--muted-dark)">${status}</span></div></div>`)
-    + `<div class="section"><p class="eyebrow" style="margin:0 2px 4px">${t('today')}</p>${list}</div>
+    + installCard() + `<div class="section"><p class="eyebrow" style="margin:0 2px 4px">${t('today')}</p>${list}</div>
     <div class="section">
       <div class="appt">
         <p class="eyebrow">${t('nextAppt')}</p>
@@ -298,7 +316,7 @@ function viewExo(id) {
   const cur = S.pain[id] ?? log?.pain ?? null;
   const url = S.videoUrls[ex.video_path];
   const video = ex.video_path
-    ? (url ? `<video src="${esc(url)}" controls playsinline preload="metadata"></video>` : `<span class="small" style="color:#aab3cc">…</span>`)
+    ? (url ? `<video src="${esc(url)}" controls playsinline loop preload="auto"></video>` : `<span class="small" style="color:#aab3cc">…</span>`)
     : `<span class="stack" style="align-items:center;gap:10px;color:#aab3cc">${LOGO.replace('width="34" height="31"', 'width="56" height="51" style="opacity:.35"')}<span class="small">${t('noVideo')}</span></span>`;
   const pains = Array.from({ length: 11 }, (_, n) => `<button data-pain="${n}" aria-pressed="${cur === n}">${n}</button>`).join('');
   return `<div class="video"><button class="back" id="b-back" aria-label="${t('back')}">${ICON_BACK}</button>${video}</div>
@@ -370,8 +388,19 @@ async function loadVideo(id) {
   const i = S.items.find((x) => x.id === id);
   const path = i?.exercises.video_path;
   if (!path || S.videoUrls[path]) return;
-  const { data } = await sb.storage.from('videos').createSignedUrl(path, 60 * 60 * 4);
-  if (data?.signedUrl) { S.videoUrls[path] = data.signedUrl; render(); }
+  // On garde le même lien signé 6 jours : le téléphone réutilise la vidéo déjà téléchargée
+  // au lieu de la retélécharger à chaque visite (moins de données, lecture immédiate).
+  const key = 'fbm-v:' + path;
+  try {
+    const c = JSON.parse(localStorage.getItem(key) || 'null');
+    if (c && c.exp > Date.now()) { S.videoUrls[path] = c.url; return render(); }
+  } catch (_) {}
+  const { data } = await sb.storage.from('videos').createSignedUrl(path, 60 * 60 * 24 * 7);
+  if (data?.signedUrl) {
+    S.videoUrls[path] = data.signedUrl;
+    try { localStorage.setItem(key, JSON.stringify({ url: data.signedUrl, exp: Date.now() + 6 * 864e5 })); } catch (_) {}
+    render();
+  }
 }
 
 // ---------------- Événements ----------------
@@ -380,6 +409,8 @@ el.addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.lang) return setLang(b.dataset.lang);
+  if (b.id === 'b-install' && installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; return render(); }
+  if (b.id === 'b-install-off') { try { localStorage.setItem('fbm-install-off', '1'); } catch (_) {} return render(); }
   if (b.dataset.tab) { S.tab = b.dataset.tab; window.scrollTo(0, 0); return render(); }
   if (b.dataset.open) { S.msg = ''; location.hash = `exo/${b.dataset.open}`; return; }
   if (b.id === 'b-back') { S.msg = ''; history.length > 1 ? history.back() : (location.hash = ''); return; }
