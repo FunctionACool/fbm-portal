@@ -1,7 +1,8 @@
 // Portail client · Functional Body Method
-import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612061823';
-import { BOOKING_URL } from './config.js?v=202612061823';
-import { startPsy } from './psy.js?v=202612061823';
+import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612061838';
+import { BOOKING_URL } from './config.js?v=202612061838';
+import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate } from './workouts.js?v=202612061838';
+import { startPsy } from './psy.js?v=202612061838';
 
 // Fond de l'écran de connexion : « Flux » animé par défaut.
 // Aperçus possibles : ?fond=psy, ?fond=iris, ?fond=photo.
@@ -88,7 +89,7 @@ const el = document.getElementById('app');
 const S = {
   lang: localStorage.getItem('fbm-lang') || (navigator.language.startsWith('en') ? 'en' : 'fr'),
   user: null, profile: null, items: [], logs: {}, email: '', mode: 'login', recovery: false, showPw: false, msg: '', err: false,
-  pain: {}, videoUrls: {}, tab: 'exos', notes: [], sessions: [], logs30: [],
+  pain: {}, videoUrls: {}, cws: [], wsessions: [], tab: 'exos', notes: [], sessions: [], logs30: [],
 };
 const t = (k, ...a) => { const v = T[S.lang][k]; return typeof v === 'function' ? v(...a) : v; };
 
@@ -230,7 +231,7 @@ function tabExos() {
       <div class="today">${ring(done, total)}
         <div class="stack" style="gap:4px"><strong style="font-size:17px">${t('session')}</strong>
         <span class="small" style="color:var(--muted-dark)">${status}</span></div></div>`)
-    + installCard() + `<div class="section"><p class="eyebrow" style="margin:0 2px 4px">${t('today')}</p>${list}</div>
+    + installCard() + workoutsSection() + `<div class="section"><p class="eyebrow" style="margin:0 2px 4px">${t('today')}</p>${S.items.length || !S.cws.length ? list : ''}</div>
     <div class="section">
       <div class="appt">
         <p class="eyebrow">${t('nextAppt')}</p>
@@ -348,8 +349,12 @@ function render() {
     : '<p style="padding:24px">…</p>';
   else if (!S.profile.consent_at) el.innerHTML = viewConsent();
   else {
-    const m = location.hash.match(/^#exo\/([0-9a-f-]{36})$/);
-    el.innerHTML = m ? viewExo(m[1]) : viewHome();
+    const h = location.hash;
+    const m = h.match(/^#exo\/([0-9a-f-]{36})$/);
+    const wkm = h.match(/^#wk\/([\w-]+)$/);
+    if (h === '#run' && RUN) { el.innerHTML = viewRun(); ensureTick(); return; }
+    if (h === '#wkdone' && RUN?.duration !== undefined) { el.innerHTML = viewDone(); return; }
+    el.innerHTML = wkm ? viewWorkout(wkm[1]) : m ? viewExo(m[1]) : viewHome();
     if (m) loadVideo(m[1]);
   }
 }
@@ -375,11 +380,14 @@ async function loadAll() {
   const { data: logs } = await sb.from('logs').select('*').eq('client_id', uid).eq('done_on', localDate());
   S.logs = Object.fromEntries((logs || []).map((l) => [l.assignment_id, l]));
   render();
-  const [n, se, l30] = await Promise.all([
+  const [cwr, wsr, n, se, l30] = await Promise.all([
+    sb.from('client_workouts').select('*, workouts(*, workout_items(*, exercises(name_fr, name_en, video_path)))').eq('client_id', uid).eq('active', true).order('created_at'),
+    sb.from('workout_sessions').select('*').eq('client_id', uid).order('finished_at', { ascending: false }).limit(300),
     sb.from('notes').select('*').eq('client_id', uid).order('created_at', { ascending: false }),
     sb.from('sessions').select('*').eq('client_id', uid).order('session_date', { ascending: false }),
     sb.from('logs').select('assignment_id, done_on, pain').eq('client_id', uid).gte('done_on', daysAgo(29)),
   ]);
+  S.cws = cwr.data || []; S.wsessions = wsr.data || [];
   S.notes = n.data || []; S.sessions = se.data || []; S.logs30 = l30.data || [];
   render();
 }
@@ -409,6 +417,7 @@ el.addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.lang) return setLang(b.dataset.lang);
+  if (workoutClick(b)) return;
   if (b.id === 'b-install' && installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; return render(); }
   if (b.id === 'b-install-off') { try { localStorage.setItem('fbm-install-off', '1'); } catch (_) {} return render(); }
   if (b.dataset.tab) { S.tab = b.dataset.tab; window.scrollTo(0, 0); return render(); }
@@ -453,6 +462,7 @@ el.addEventListener('click', async (e) => {
 el.addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target;
+  if (f.id === 'f-wkdone') { f.querySelector('button[type=submit]').disabled = true; return saveWorkout(f); }
   const btn = f.querySelector('button[type=submit]');
   btn.disabled = true;
   S.msg = ''; S.err = false;
@@ -517,3 +527,262 @@ if (configured) {
   });
 }
 render();
+
+// =====================================================================
+// Entraînements (côté client) : liste, aperçu, lecteur guidé, fin
+// =====================================================================
+
+const WT = {
+  fr: {
+    wkTitle: 'Entraînements', start: 'Commencer', go: 'Démarrer l’entraînement', todayBadge: 'Prévu aujourd’hui', doneTodayBadge: 'Fait aujourd’hui ✓',
+    plan: (w, W, d, p) => `Semaine ${w}/${W} · ${d}/${p} séances`, circuit: (r) => `Circuit · ${r} tour${r > 1 ? 's' : ''}`, series: 'Séries', est: (m) => `≈ ${m} min`,
+    last: 'Dernière fois', best: 'Meilleur temps', history: 'Historique', noHistory: 'Pas encore fait. Votre temps apparaîtra ici.',
+    set: (s, n) => `Série ${s}/${n}`, round: (r, n) => `Tour ${r}/${n}`, rest: 'Repos', roundRest: 'Repos entre les tours', next: 'Ensuite',
+    doneSet: 'Série faite', doneStep: 'Fait', skip: 'Passer', pause: 'Pause', resume: 'Reprendre', quit: 'Quitter',
+    quitQ: 'Quitter cet entraînement ? Il ne sera pas enregistré.', paused: 'En pause', step: (i, n) => `Étape ${i}/${n}`,
+    finished: 'Entraînement terminé', total: 'Temps total', vsLast: 'par rapport à la dernière fois', faster: 'plus rapide', slower: 'plus lent', first: 'Première fois : c’est votre temps de référence.',
+    effortQ: 'Effort ressenti (1 = facile, 10 = maximal)', pain2: 'Douleur (0 à 10)', weightsQ: 'Charges utilisées (facultatif)', notesQ: 'Commentaire pour Andrés (facultatif)',
+    saveWk: 'Enregistrer', saved: 'Bravo ! Entraînement enregistré.', resumeRun: 'Reprendre l’entraînement en cours', reps: 'rép.', plus15: '+15 s', ofPlan: 'du plan', painWord: 'douleur',
+  },
+  en: {
+    wkTitle: 'Workouts', start: 'Start', go: 'Start workout', todayBadge: 'Planned today', doneTodayBadge: 'Done today ✓',
+    plan: (w, W, d, p) => `Week ${w}/${W} · ${d}/${p} sessions`, circuit: (r) => `Circuit · ${r} round${r > 1 ? 's' : ''}`, series: 'Sets', est: (m) => `≈ ${m} min`,
+    last: 'Last time', best: 'Best time', history: 'History', noHistory: 'Not done yet. Your time will appear here.',
+    set: (s, n) => `Set ${s}/${n}`, round: (r, n) => `Round ${r}/${n}`, rest: 'Rest', roundRest: 'Rest between rounds', next: 'Next',
+    doneSet: 'Set done', doneStep: 'Done', skip: 'Skip', pause: 'Pause', resume: 'Resume', quit: 'Quit',
+    quitQ: 'Quit this workout? It will not be saved.', paused: 'Paused', step: (i, n) => `Step ${i}/${n}`,
+    finished: 'Workout complete', total: 'Total time', vsLast: 'compared with last time', faster: 'faster', slower: 'slower', first: 'First time: this is your reference time.',
+    effortQ: 'Perceived effort (1 = easy, 10 = max)', pain2: 'Pain (0 to 10)', weightsQ: 'Weights used (optional)', notesQ: 'Comment for Andrés (optional)',
+    saveWk: 'Save', saved: 'Well done! Workout saved.', resumeRun: 'Resume workout in progress', reps: 'reps', plus15: '+15 s', ofPlan: 'of plan', painWord: 'pain',
+  },
+};
+const w = (k, ...a) => { const v = WT[S.lang][k]; return typeof v === 'function' ? v(...a) : v; };
+const itName = (it) => (it.exercises ? exName(it.exercises) : '') || it.name || '—';
+const cwById = (id) => S.cws.find((x) => x.id === id);
+const sessionsOf = (cw) => S.wsessions.filter((s) => s.workout_id === cw.workout_id);
+
+// ---------- Liste (dans l'onglet Exercices) ----------
+function workoutsSection() {
+  if (!S.cws.length) return '';
+  const running = RUN && cwById(RUN.cwId);
+  const cards = S.cws.map((cw) => {
+    const wk = cw.workouts; if (!wk) return '';
+    const st = planStats(cw, S.wsessions);
+    const hist = sessionsOf(cw);
+    const best = hist.length ? Math.min(...hist.map((x) => x.duration_sec)) : null;
+    const badge = st.doneToday ? `<span class="tag">${w('doneTodayBadge')}</span>` : st.todayPlanned ? `<span class="tag tag-today">${w('todayBadge')}</span>` : '';
+    return `<article class="card stack wk-card" style="gap:10px">
+      <div class="row"><span class="eyebrow">${wk.format === 'circuit' ? w('circuit', wk.rounds) : w('series')} · ${w('est', estimate(wk, wk.workout_items || []))}</span>${badge}</div>
+      <strong style="font:600 20px/1.2 Saira,sans-serif">${esc(wk.title)}</strong>
+      <span class="small muted">${w('plan', st.week, st.weeks, st.done, st.planned)}${best !== null ? ` · ${w('best')} ${fmtDur(best)}` : ''}</span>
+      <div class="planbar"><div style="width:${st.planned ? Math.min(100, Math.round((st.done / st.planned) * 100)) : 0}%"></div></div>
+      <button class="btn" data-wk="${cw.id}">${w('start')}</button></article>`;
+  }).join('');
+  return `<div class="section"><p class="eyebrow" style="margin:0 2px 4px">${w('wkTitle')}</p>
+    ${running ? `<button class="btn ink" data-resume-run>${w('resumeRun')} · ${fmtDur(activeSec(), true)}</button>` : ''}${cards}</div>`;
+}
+
+// ---------- Aperçu d'un entraînement ----------
+function viewWorkout(cwId) {
+  const cw = cwById(cwId);
+  if (!cw?.workouts) { location.hash = ''; return viewHome(); }
+  const wk = cw.workouts, items = [...(wk.workout_items || [])].sort((a, b) => a.sort - b.sort);
+  const st = planStats(cw, S.wsessions);
+  const hist = sessionsOf(cw);
+  const rows = items.map((it, i) => `<div class="lrow" style="cursor:default"><span class="num" style="font:700 18px Saira,sans-serif;color:var(--blue);width:26px">${two(i + 1)}</span>
+      <span style="flex:1;min-width:0"><strong>${esc(itName(it))}</strong><br><span class="small muted">${esc(itemSummary(it, wk.format))}</span>
+      ${it.notes ? `<br><span class="small" style="color:var(--ink)">${esc(it.notes)}</span>` : ''}</span></div>`).join('');
+  const histRows = hist.map((h, i) => {
+    const prev = hist[i + 1];
+    const d = prev ? h.duration_sec - prev.duration_sec : null;
+    return `<div class="lrow" style="cursor:default"><span style="flex:1"><strong>${fmtDur(h.duration_sec)}</strong>
+      ${d !== null && d !== 0 ? `<span class="small" style="color:${d < 0 ? 'var(--blue)' : 'var(--warn)'}"> ${fmtDelta(d)}</span>` : ''}<br>
+      <span class="small muted">${fmtDate(h.finished_at, { weekday: 'short', day: 'numeric', month: 'short' })}${h.effort ? ` · effort ${h.effort}/10` : ''}${h.pain !== null && h.pain !== undefined ? ` · ${w('painWord')} ${h.pain}/10` : ''}</span></span></div>`;
+  }).join('');
+  return `<div class="hero dark stack" style="gap:14px">
+      <div class="row" style="flex-wrap:nowrap"><button class="iconbtn" id="b-back-home" aria-label="${t('back')}">${ICON_BACK}</button><span class="small" style="color:var(--muted-dark)">${w('plan', st.week, st.weeks, st.done, st.planned)}</span></div>
+      <p class="eyebrow">${wk.format === 'circuit' ? w('circuit', wk.rounds) : w('series')} · ${w('est', estimate(wk, items))}</p>
+      <h1 style="font-size:30px;line-height:1.1">${esc(wk.title)}</h1>
+      ${wk.description ? `<p style="margin:0;color:var(--muted-dark);line-height:1.5;white-space:pre-line">${esc(wk.description)}</p>` : ''}
+      <button class="btn" data-go="${cw.id}" style="margin-top:6px">${w('go')}</button></div>
+    <div class="section"><div class="card list-card">${rows}</div></div>
+    ${wk.format === 'circuit' && wk.round_rest_sec ? `<div class="section" style="padding-top:8px"><p class="small muted" style="margin:0 4px">${w('roundRest')} : ${fmtDur(wk.round_rest_sec)}</p></div>` : ''}
+    <div class="section" style="padding-bottom:40px"><p class="eyebrow" style="margin:0 2px 4px">${w('history')}</p>
+      <div class="card list-card">${histRows || `<p class="muted" style="margin:0;padding:6px 2px">${w('noHistory')}</p>`}</div></div>`;
+}
+
+// ---------- Lecteur guidé ----------
+var RUN = null;            // { cwId, startedAt, idx, pausedMs, pausedAt, stepStart, bonus }
+var STEPS = [];
+var tick = null, audio = null, wakeLock = null;
+try { RUN = JSON.parse(localStorage.getItem('fbm-run') || 'null'); } catch (_) { RUN = null; }
+const saveRun = () => { try { RUN ? localStorage.setItem('fbm-run', JSON.stringify(RUN)) : localStorage.removeItem('fbm-run'); } catch (_) {} };
+function activeMs() { if (!RUN) return 0; const now = RUN.pausedAt || Date.now(); return now - RUN.startedAt - RUN.pausedMs; }
+const activeSec = () => Math.floor(activeMs() / 1000);
+function stepsFor(cw) { const wk = cw.workouts; return buildSteps(wk, wk.workout_items || []); }
+
+function beep(f = 880, ms = 160) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = f; o.connect(g); g.connect(audio.destination);
+    g.gain.setValueAtTime(0.25, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + ms / 1000);
+    o.start(); o.stop(audio.currentTime + ms / 1000);
+  } catch (_) {}
+  try { navigator.vibrate && navigator.vibrate(200); } catch (_) {}
+}
+async function keepAwake() { try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch (_) {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && RUN && location.hash === '#run') keepAwake(); });
+
+function startRun(cwId) {
+  RUN = { cwId, startedAt: Date.now(), idx: 0, pausedMs: 0, pausedAt: null, stepStart: 0, bonus: 0 };
+  saveRun(); beep(660, 80); keepAwake();
+  location.hash = 'run';
+}
+function stepRemaining(st) {
+  const sec = st.type === 'rest' ? st.sec : st.item.duration_sec;
+  if (!sec) return null;
+  return sec + RUN.bonus / 1000 - (activeMs() - RUN.stepStart) / 1000;
+}
+function advance() {
+  RUN.idx++; RUN.stepStart = activeMs(); RUN.bonus = 0;
+  if (RUN.idx >= STEPS.length) { RUN.finishedAt = Date.now(); RUN.duration = activeSec(); saveRun(); beep(990, 300); location.hash = 'wkdone'; return; }
+  saveRun(); render();
+}
+function ensureTick() {
+  if (tick) return;
+  tick = setInterval(() => {
+    if (!RUN || location.hash !== '#run') { clearInterval(tick); tick = null; return; }
+    const tot = document.getElementById('run-total'); if (tot) tot.textContent = fmtDur(activeSec(), true);
+    const st = STEPS[RUN.idx]; if (!st || RUN.pausedAt) return;
+    const rem = stepRemaining(st);
+    if (rem === null) return;
+    const c = document.getElementById('run-count'); if (c) c.textContent = fmtDur(Math.ceil(Math.max(0, rem)), true);
+    const total = (st.type === 'rest' ? st.sec : st.item.duration_sec) + RUN.bonus / 1000;
+    const ring = document.getElementById('run-ring'); if (ring) ring.style.strokeDashoffset = String(565.5 * (1 - Math.max(0, rem) / total));
+    if (rem <= 3.05 && rem > 2.8 && !st._b3) { st._b3 = 1; beep(520, 90); }
+    if (rem <= 2.05 && rem > 1.8 && !st._b2) { st._b2 = 1; beep(520, 90); }
+    if (rem <= 1.05 && rem > 0.8 && !st._b1) { st._b1 = 1; beep(520, 90); }
+    if (rem <= 0) { beep(st.type === 'rest' ? 880 : 990, 250); advance(); }
+  }, 200);
+}
+
+function viewRun() {
+  const cw = RUN && cwById(RUN.cwId);
+  if (!cw) { RUN = null; saveRun(); location.hash = ''; return viewHome(); }
+  STEPS = stepsFor(cw);
+  const st = STEPS[RUN.idx];
+  if (!st) { location.hash = 'wkdone'; return ''; }
+  const wk = cw.workouts;
+  const top = `<div class="runtop"><button class="iconbtn" data-quit aria-label="${w('quit')}">✕</button>
+      <div style="text-align:center"><div class="small" style="color:var(--muted-dark)">${w('step', RUN.idx + 1, STEPS.length)}</div>
+      <div id="run-total" class="runtotal">${fmtDur(activeSec(), true)}</div></div>
+      <button class="iconbtn" data-pause aria-label="${RUN.pausedAt ? w('resume') : w('pause')}">${RUN.pausedAt ? '▶' : 'Ⅱ'}</button></div>
+    <div class="runbar"><div style="width:${Math.round((RUN.idx / STEPS.length) * 100)}%"></div></div>`;
+  const rem = stepRemaining(st);
+  const ring = (label) => `<div class="ringbig"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="90" class="bgc"/><circle id="run-ring" cx="100" cy="100" r="90" class="fg" stroke-dasharray="565.5" stroke-dashoffset="${565.5 * (1 - Math.max(0, rem) / ((st.type === 'rest' ? st.sec : st.item.duration_sec) + RUN.bonus / 1000))}"/></svg>
+      <div class="ringtxt"><div id="run-count">${fmtDur(Math.ceil(Math.max(0, rem)), true)}</div><div class="small" style="color:var(--muted-dark)">${label}</div></div></div>`;
+  if (st.type === 'rest') {
+    return `<div class="runwrap dark">${top}
+      <div class="stack" style="align-items:center;gap:18px;padding:28px 22px;flex:1;justify-content:center">
+        <p class="eyebrow">${st.roundRest ? w('roundRest') : w('rest')}</p>${ring(RUN.pausedAt ? w('paused') : '')}
+        <p style="margin:0;color:var(--muted-dark)">${w('next')} : <strong style="color:#fff">${esc(itName(st.next))}</strong></p></div>
+      <div class="runact"><button class="btn ghost" data-bonus style="flex:1">${w('plus15')}</button><button class="btn" data-next style="flex:2">${w('skip')}</button></div></div>`;
+  }
+  const it = st.item;
+  const path = it.exercises?.video_path;
+  const url = path && S.videoUrls[path];
+  if (path && !url) loadVideoPath(path);
+  const label = wk.format === 'circuit' ? w('round', st.round, st.rounds) : w('set', st.set, st.sets);
+  const target = it.duration_sec ? '' : `<div class="runtarget">${esc(it.reps || '—')} <span>${w('reps')}</span></div>`;
+  const nxt = STEPS.slice(RUN.idx + 1).find((x) => x.type === 'work');
+  return `<div class="runwrap dark">${top}
+    ${url ? `<div class="runvideo"><video src="${esc(url)}" autoplay muted loop playsinline></video></div>` : ''}
+    <div class="stack" style="gap:12px;padding:22px;flex:1;${url ? '' : 'justify-content:center'}">
+      <p class="eyebrow">${label} · ${two(st.pos)}/${two(st.count)}</p>
+      <h1 style="font-size:30px;line-height:1.1">${esc(itName(it))}</h1>
+      ${it.duration_sec ? ring(RUN.pausedAt ? w('paused') : '') : target}
+      <div class="row" style="justify-content:flex-start;gap:8px">${it.weight ? `<span class="chip">${esc(it.weight)}</span>` : ''}${it.rest_sec ? `<span class="chip" style="background:rgba(255,255,255,.08);color:#c9d0e4">${w('rest')} ${fmtDur(it.rest_sec)}</span>` : ''}</div>
+      ${it.notes ? `<p style="margin:0;color:var(--muted-dark);line-height:1.5">${esc(it.notes)}</p>` : ''}
+      ${nxt ? `<p class="small" style="margin:0;color:#8d97b5">${w('next')} : ${esc(itName(nxt.item))}</p>` : ''}
+    </div>
+    <div class="runact">${it.duration_sec ? `<button class="btn" data-next style="flex:1">${w('skip')}</button>` : `<button class="btn" data-next style="flex:1;height:60px;font-size:18px">${wk.format === 'circuit' ? w('doneStep') : w('doneSet')} ✓</button>`}</div></div>`;
+}
+
+// ---------- Fin de l'entraînement ----------
+const DONE = { effort: null, pain: null };
+function viewDone() {
+  const cw = RUN && cwById(RUN.cwId);
+  if (!cw) { location.hash = ''; return viewHome(); }
+  const wk = cw.workouts, items = [...(wk.workout_items || [])].sort((a, b) => a.sort - b.sort);
+  const prev = sessionsOf(cw)[0];
+  const d = prev ? RUN.duration - prev.duration_sec : null;
+  const cmp = prev
+    ? `<p style="margin:0;font-size:17px;color:${d <= 0 ? '#8db4ff' : '#f0b48d'}"><strong>${fmtDelta(d)}</strong> ${d < 0 ? w('faster') : d > 0 ? w('slower') : ''} <span style="color:var(--muted-dark)">${w('vsLast')} (${fmtDur(prev.duration_sec)})</span></p>`
+    : `<p style="margin:0;color:var(--muted-dark)">${w('first')}</p>`;
+  const scale = (key, from, to) => `<div class="pain" style="grid-template-columns:repeat(${to - from + 1}, minmax(0,1fr))">${Array.from({ length: to - from + 1 }, (_, i) => from + i)
+    .map((n) => `<button type="button" data-${key}="${n}" aria-pressed="${DONE[key] === n}">${n}</button>`).join('')}</div>`;
+  const weights = items.map((it) => `<div class="row" style="flex-wrap:nowrap;gap:10px"><label for="wt-${it.id}" style="flex:1;font-size:14px">${esc(itName(it))}</label>
+      <input class="input" id="wt-${it.id}" data-wt="${it.id}" value="${esc(it.weight)}" placeholder="kg" style="width:110px;height:44px"></div>`).join('');
+  return `<div class="hero dark stack" style="gap:12px;align-items:flex-start">
+      <p class="eyebrow">${w('finished')}</p><h1 style="font-size:28px;line-height:1.1">${esc(wk.title)}</h1>
+      <div class="runtotal" style="font-size:54px">${fmtDur(RUN.duration, true)}</div>
+      <span class="small" style="color:var(--muted-dark)">${w('total')}</span>${cmp}</div>
+    <form id="f-wkdone" class="section stack" style="gap:18px;padding-bottom:40px">
+      <div class="card stack"><strong>${w('effortQ')}</strong>${scale('effort', 1, 10)}</div>
+      <div class="card stack"><strong>${w('pain2')}</strong>${scale('pain', 0, 10)}</div>
+      ${weights ? `<div class="card stack"><strong>${w('weightsQ')}</strong>${weights}</div>` : ''}
+      <div class="card stack"><label for="wk-notes"><strong>${w('notesQ')}</strong></label><textarea class="input" id="wk-notes"></textarea></div>
+      ${msgBox()}
+      <button class="btn" type="submit">${w('saveWk')}</button>
+      <button class="btn outline small" type="button" data-quit>${w('quit')}</button></form>`;
+}
+
+async function saveWorkout(f) {
+  const cw = cwById(RUN.cwId);
+  const results = [...f.querySelectorAll('[data-wt]')].map((i) => ({ item_id: i.dataset.wt, name: i.closest('.row').querySelector('label').textContent, weight: i.value.trim() }));
+  const row = {
+    client_workout_id: cw.id, client_id: S.user.id, workout_id: cw.workout_id,
+    started_at: new Date(RUN.startedAt).toISOString(), finished_at: new Date(RUN.finishedAt || Date.now()).toISOString(),
+    duration_sec: RUN.duration, effort: DONE.effort, pain: DONE.pain, notes: f.querySelector('#wk-notes').value.trim(), results,
+  };
+  const { data, error } = await sb.from('workout_sessions').insert(row).select().single();
+  if (error) { S.msg = `${t('error')} (${error.message})`; S.err = true; return render(); }
+  S.wsessions.unshift(data);
+  RUN = null; saveRun(); DONE.effort = DONE.pain = null;
+  S.msg = w('saved'); S.err = false;
+  location.hash = `wk/${cw.id}`;
+}
+
+async function loadVideoPath(path) {
+  if (!path || S.videoUrls[path] || S._loading?.[path]) return;
+  S._loading = S._loading || {}; S._loading[path] = 1;
+  const key = 'fbm-v:' + path;
+  try { const c = JSON.parse(localStorage.getItem(key) || 'null'); if (c && c.exp > Date.now()) { S.videoUrls[path] = c.url; return render(); } } catch (_) {}
+  const { data } = await sb.storage.from('videos').createSignedUrl(path, 60 * 60 * 24 * 7);
+  if (data?.signedUrl) {
+    S.videoUrls[path] = data.signedUrl;
+    try { localStorage.setItem(key, JSON.stringify({ url: data.signedUrl, exp: Date.now() + 6 * 864e5 })); } catch (_) {}
+    render();
+  }
+}
+
+function workoutClick(b) {
+  if (b.dataset.wk) { S.msg = ''; location.hash = `wk/${b.dataset.wk}`; return true; }
+  if (b.id === 'b-back-home') { S.msg = ''; location.hash = ''; return true; }
+  if (b.dataset.go) { startRun(b.dataset.go); return true; }
+  if (b.hasAttribute('data-resume-run')) { keepAwake(); location.hash = 'run'; return true; }
+  if (b.hasAttribute('data-next')) { advance(); return true; }
+  if (b.hasAttribute('data-bonus')) { RUN.bonus += 15000; saveRun(); render(); return true; }
+  if (b.hasAttribute('data-pause')) {
+    if (RUN.pausedAt) { RUN.pausedMs += Date.now() - RUN.pausedAt; RUN.pausedAt = null; } else RUN.pausedAt = Date.now();
+    saveRun(); render(); return true;
+  }
+  if (b.hasAttribute('data-quit')) {
+    if (!confirm(w('quitQ'))) return true;
+    const id = RUN?.cwId; RUN = null; saveRun(); location.hash = id ? `wk/${id}` : ''; return true;
+  }
+  if (b.dataset.effort !== undefined) { DONE.effort = +b.dataset.effort; render(); return true; }
+  if (b.dataset.pain !== undefined && location.hash === '#wkdone') { DONE.pain = +b.dataset.pain; render(); return true; }
+  return false;
+}

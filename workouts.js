@@ -1,0 +1,95 @@
+// Outils partagés pour les entraînements (client et coach)
+
+// Durée lisible : 75 → « 1 min 15 s », 3700 → « 1 h 01 min »
+export function fmtDur(sec, short = false) {
+  sec = Math.max(0, Math.round(sec || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  if (short) return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+  if (h) return `${h} h ${String(m).padStart(2, '0')} min`;
+  if (m) return s ? `${m} min ${String(s).padStart(2, '0')} s` : `${m} min`;
+  return `${s} s`;
+}
+
+// Écart avec la fois précédente : « −1 min 12 s » (plus rapide) ou « +20 s »
+export function fmtDelta(sec) {
+  if (!sec) return '=';
+  return (sec < 0 ? '−' : '+') + fmtDur(Math.abs(sec));
+}
+
+// Jour ISO (1 = lundi … 7 = dimanche) d'une date AAAA-MM-JJ ou d'un objet Date
+export function isoDay(d) {
+  const x = typeof d === 'string' ? new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) : d;
+  return ((x.getDay() + 6) % 7) + 1;
+}
+
+function ymd(x) {
+  const z = (n) => String(n).padStart(2, '0');
+  return `${x.getFullYear()}-${z(x.getMonth() + 1)}-${z(x.getDate())}`;
+}
+
+// Avancement d'un plan : séances prévues, faites, semaine en cours, prévu aujourd'hui ?
+export function planStats(cw, sessions) {
+  const start = new Date(+cw.start_date.slice(0, 4), +cw.start_date.slice(5, 7) - 1, +cw.start_date.slice(8, 10));
+  const days = new Set(cw.days || []);
+  let planned = 0;
+  for (let k = 0; k < cw.weeks * 7; k++) {
+    const d = new Date(start); d.setDate(start.getDate() + k);
+    if (days.has(isoDay(d))) planned++;
+  }
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const end = new Date(start); end.setDate(start.getDate() + cw.weeks * 7 - 1);
+  const mine = sessions.filter((s) => s.client_workout_id === cw.id);
+  const week = Math.min(cw.weeks, Math.max(1, Math.floor((today - start) / 864e5 / 7) + 1));
+  const doneToday = mine.some((s) => ymd(new Date(s.finished_at)) === ymd(today));
+  const todayPlanned = today >= start && today <= end && days.has(isoDay(today));
+  return { planned, done: mine.length, week, weeks: cw.weeks, todayPlanned, doneToday, ended: today > end, started: today >= start };
+}
+
+// Découpe un entraînement en étapes à suivre (travail / repos)
+export function buildSteps(w, items) {
+  const steps = [];
+  const list = [...items].sort((a, b) => a.sort - b.sort);
+  if (w.format === 'circuit') {
+    const R = Math.max(1, w.rounds || 1);
+    for (let r = 1; r <= R; r++) {
+      list.forEach((it, i) => {
+        steps.push({ type: 'work', item: it, round: r, rounds: R, pos: i + 1, count: list.length });
+        if (it.rest_sec && i < list.length - 1) steps.push({ type: 'rest', sec: it.rest_sec, next: list[i + 1] });
+      });
+      if (r < R && w.round_rest_sec) steps.push({ type: 'rest', sec: w.round_rest_sec, next: list[0], roundRest: true });
+    }
+  } else {
+    list.forEach((it, i) => {
+      const N = Math.max(1, it.sets || 1);
+      for (let s = 1; s <= N; s++) {
+        steps.push({ type: 'work', item: it, set: s, sets: N, pos: i + 1, count: list.length });
+        const last = s === N && i === list.length - 1;
+        if (it.rest_sec && !last) steps.push({ type: 'rest', sec: it.rest_sec, next: s < N ? it : list[i + 1] });
+      }
+    });
+  }
+  return steps;
+}
+
+// Résumé d'un exercice d'entraînement : « 3 × 12 · 20 kg · repos 60 s »
+export function itemSummary(it, format) {
+  const parts = [];
+  const target = it.duration_sec ? fmtDur(it.duration_sec) : it.reps ? `${it.reps} rép.` : '';
+  if (format !== 'circuit' && it.sets > 1) parts.push(`${it.sets} × ${target || '—'}`);
+  else if (target) parts.push(target);
+  if (it.weight) parts.push(it.weight);
+  if (it.rest_sec) parts.push(`repos ${fmtDur(it.rest_sec)}`);
+  return parts.join(' · ');
+}
+
+// Durée estimée (minutes) : travail chronométré + repos + ~3 s par répétition
+export function estimate(w, items) {
+  let sec = 0;
+  for (const st of buildSteps(w, items)) {
+    if (st.type === 'rest') sec += st.sec;
+    else sec += 10 + (st.item.duration_sec || Math.max(25, (parseInt(st.item.reps, 10) || 10) * 4));
+  }
+  return Math.max(1, Math.round(sec / 60));
+}
+
+export const DAYS = ['Lu', 'Ma', 'Me', 'Je', 'Ve', 'Sa', 'Di'];

@@ -32,6 +32,9 @@ Portal web para que los clientes de Andrés vean sus ejercicios con video, los m
 ### 1b. Notas y sesiones (migración 002)
 En **SQL Editor → New query**, pega `supabase/migration-002-notes-seances.sql` y pulsa **Run**. Activa las notas (visibles o privadas) y el registro de sesiones.
 
+### 1c. Entrenamientos (migración 003)
+En **SQL Editor → New query**, pega `supabase/migration-003-entrainements.sql` y pulsa **Run**. Activa los entrenamientos (series o circuitos), los planes por semanas y el registro de tiempos.
+
 ### 2. Publicar (GitHub Pages)
 1. Sube estos archivos a un repositorio (p. ej. `FunctionACool/fbm-portal`).
 2. **Settings → Pages**: Source = *Deploy from a branch*, rama `main`, carpeta `/ (root)`.
@@ -43,6 +46,9 @@ En **SQL Editor → New query**, pega `supabase/migration-002-notes-seances.sql`
 2. Ve a **Panneau coach** → **Bibliothèque** → añade ejercicios y sube los videos (máx. 50 MB cada uno; exporta en 720p).
 3. **Clients → + Nouveau client**: nombre y correo. Envía al cliente el enlace del portal.
 4. Cuando el cliente se conecte por primera vez, aparece en tu lista: asígnale ejercicios y escribe su próxima cita.
+
+## Publicar un cambio
+Después de modificar archivos, ejecuta `sh tools/nouvelle-version.sh` antes de subirlos: así los teléfonos cargan la versión nueva.
 
 ## Antes de abrirlo a todos los clientes
 - **Correos:** el servicio de correo incluido en Supabase solo envía unos pocos correos por hora y es para pruebas. Configura un SMTP propio (Authentication → SMTP Settings), p. ej. con Resend o el correo de tu dominio, para que los códigos lleguen siempre y desde tu dirección.

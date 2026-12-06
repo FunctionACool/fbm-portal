@@ -168,3 +168,39 @@ button.lrow:active { background: var(--bg); }
 .seg { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .seg label { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 14px; min-height: 44px; }
 .seg input { accent-color: var(--blue); width: 18px; height: 18px; margin: 0; }
+
+/* ---------- Entraînements ---------- */
+.planbar { height: 6px; background: var(--line); border-radius: 999px; overflow: hidden; }
+.planbar > div { height: 6px; background: var(--blue); border-radius: 999px; }
+.tag-today { background: var(--ink); color: #fff; }
+.runwrap { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+.runtop { display: flex; align-items: center; justify-content: space-between; padding: calc(env(safe-area-inset-top) + 14px) 16px 10px; }
+.runtotal { font: 700 30px Saira, sans-serif; letter-spacing: .02em; font-variant-numeric: tabular-nums; color: #fff; }
+.runbar { height: 4px; background: var(--line-dark); margin: 0 16px; border-radius: 999px; overflow: hidden; }
+.runbar > div { height: 4px; background: var(--blue); transition: width .3s; }
+.runvideo { background: #000; aspect-ratio: 4 / 3; max-height: 34vh; margin-top: 12px; }
+.runvideo video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.runtarget { font: 700 64px/1 Saira, sans-serif; color: #fff; }
+.runtarget span { font-size: 22px; font-weight: 500; color: var(--muted-dark); }
+.ringbig { position: relative; width: 210px; height: 210px; align-self: center; }
+.ringbig svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ringbig circle { fill: none; stroke-width: 10; }
+.ringbig .bgc { stroke: var(--line-dark); }
+.ringbig .fg { stroke: var(--blue); stroke-linecap: round; transition: stroke-dashoffset .2s linear; }
+.ringtxt { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.ringtxt > div:first-child { font: 700 52px Saira, sans-serif; color: #fff; font-variant-numeric: tabular-nums; }
+.runact { display: flex; gap: 10px; padding: 14px 16px calc(env(safe-area-inset-bottom) + 18px); position: sticky; bottom: 0; background: linear-gradient(180deg, rgba(9, 11, 24, 0), var(--ink) 30%); }
+.runwrap .chip { background: rgba(20, 106, 251, .2); color: #a9c6ff; }
+.wk-builder .item { border: 1px solid var(--line); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: #fff; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.grid3 .field label, .grid2s .field label { font-size: 12px; color: var(--muted); }
+.grid3 .input, .grid2s .input { height: 44px; padding: 0 10px; font-size: 15px; }
+.grid2s { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.days label { display: flex; align-items: center; justify-content: center; height: 44px; border-radius: 12px; border: 1px solid var(--line); font-weight: 600; cursor: pointer; }
+.days input { position: absolute; opacity: 0; pointer-events: none; }
+.days label:has(input:checked) { background: var(--ink); color: #fff; border-color: var(--ink); }
+.days label:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; }
+.segbtns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; background: var(--bg); padding: 4px; border-radius: 14px; }
+.segbtns button { height: 44px; border: 0; border-radius: 10px; background: none; font-weight: 600; color: var(--muted); }
+.segbtns button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: var(--shadow); }
