@@ -1,5 +1,5 @@
 // Portail client · Functional Body Method
-import { sb, configured, esc, localDate, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js';
+import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js';
 import { BOOKING_URL } from './config.js';
 import { startPsy } from './psy.js';
 
@@ -31,6 +31,13 @@ const T = {
     consentBox: "J'ai lu la politique de confidentialité et j'accepte que ces renseignements soient conservés.",
     privacy: 'Politique de confidentialité', accept: 'Continuer',
     hello: 'Bonjour', today: "Exercices d'aujourd'hui", session: "Séance du jour",
+    tabExos: 'Exercices', tabNotes: 'Notes', tabSessions: 'Séances', tabProgress: 'Progrès',
+    notesTitle: 'Notes d’Andrés', noNotes: 'Les notes et conseils d’Andrés apparaîtront ici.',
+    sessionsTitle: 'Vos séances', noSessions: 'Le résumé de vos séances avec Andrés apparaîtra ici.',
+    progressTitle: 'Votre progression', daysActive: 'Jours actifs (7 j)', streak: 'Série en cours',
+    days: (n) => `${n} jour${n > 1 ? 's' : ''}`, doneMonth: 'Exercices faits (30 j)', avgPain: 'Douleur moyenne (7 j)',
+    painTrend: 'Douleur moyenne par jour, 30 derniers jours', noPainData: 'Notez votre douleur après chaque exercice pour voir votre courbe ici.',
+    painChartLabel: 'Douleur moyenne par jour', locale: 'fr-CA',
     noProgramme: "Andrés n'a pas encore ajouté d'exercices à votre programme. Ils apparaîtront ici.",
     nextAppt: 'Prochain rendez-vous', book: 'Réserver une séance', coachNote: "Note d'Andrés",
     painQ: 'Douleur ressentie (0 à 10)', done: 'Marquer comme fait',
@@ -59,6 +66,13 @@ const T = {
     consentBox: 'I have read the privacy policy and agree that this information may be stored.',
     privacy: 'Privacy policy', accept: 'Continue',
     hello: 'Hello', today: "Today's exercises", session: "Today's session",
+    tabExos: 'Exercises', tabNotes: 'Notes', tabSessions: 'Sessions', tabProgress: 'Progress',
+    notesTitle: 'Notes from Andrés', noNotes: 'Notes and advice from Andrés will appear here.',
+    sessionsTitle: 'Your sessions', noSessions: 'Summaries of your sessions with Andrés will appear here.',
+    progressTitle: 'Your progress', daysActive: 'Active days (7 d)', streak: 'Current streak',
+    days: (n) => `${n} day${n > 1 ? 's' : ''}`, doneMonth: 'Exercises done (30 d)', avgPain: 'Average pain (7 d)',
+    painTrend: 'Average pain per day, last 30 days', noPainData: 'Rate your pain after each exercise to see your curve here.',
+    painChartLabel: 'Average pain per day', locale: 'en-CA',
     noProgramme: "Andrés hasn't added exercises to your programme yet. They will appear here.",
     nextAppt: 'Next appointment', book: 'Book a session', coachNote: 'Note from Andrés',
     painQ: 'Pain felt (0 to 10)', done: 'Mark as done',
@@ -72,7 +86,7 @@ const el = document.getElementById('app');
 const S = {
   lang: localStorage.getItem('fbm-lang') || (navigator.language.startsWith('en') ? 'en' : 'fr'),
   user: null, profile: null, items: [], logs: {}, email: '', mode: 'login', recovery: false, showPw: false, msg: '', err: false,
-  pain: {}, videoUrls: {},
+  pain: {}, videoUrls: {}, tab: 'exos', notes: [], sessions: [], logs30: [],
 };
 const t = (k, ...a) => { const v = T[S.lang][k]; return typeof v === 'function' ? v(...a) : v; };
 
@@ -156,7 +170,30 @@ function ring(done, total) {
     <text x="38" y="44" text-anchor="middle">${done}/${total}</text></svg>`;
 }
 
-function viewHome() {
+const ICONS = {
+  exos: '<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>',
+  notes: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
+  sessions: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  progress: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+};
+const icon = (k) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;
+
+function fmtDate(d, opts = { weekday: 'short', day: 'numeric', month: 'short' }) {
+  const [y, m, dd] = String(d).slice(0, 10).split('-').map(Number);
+  return new Intl.DateTimeFormat(t('locale'), opts).format(new Date(y, m - 1, dd));
+}
+
+function tabBar() {
+  const b = (k, label) => `<button data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${label}</span></button>`;
+  return `<nav class="tabbar" aria-label="Navigation">${b('exos', t('tabExos'))}${b('notes', t('tabNotes'))}${b('sessions', t('tabSessions'))}${b('progress', t('tabProgress'))}</nav>`;
+}
+
+function hero(inner) {
+  return `<div class="hero dark stack" style="gap:22px">
+      <div class="row" style="flex-wrap:nowrap"><span class="brand">${LOGO}${WORDMARK}</span>${langToggle()}</div>${inner}</div>`;
+}
+
+function tabExos() {
   const p = S.profile;
   const total = S.items.length;
   const done = S.items.filter((i) => S.logs[i.id]).length;
@@ -170,19 +207,12 @@ function viewHome() {
         <span class="play ${S.logs[i.id] ? 'on' : ''}">${S.logs[i.id] ? ICON_CHECK : ICON_PLAY}</span></button>`).join('')
     : `<p class="card muted" style="margin:0;line-height:1.5">${t('noProgramme')}</p>`;
   const status = !total ? '' : done === total ? t('allDone') : t('left', total - done);
-  return `<div class="hero dark stack" style="gap:24px">
-      <div class="row"><span class="brand">${LOGO}${WORDMARK}</span>${langToggle()}</div>
-      <div class="stack" style="gap:6px"><p class="eyebrow">${esc(p.programme_title || t('session'))}</p>
+  return hero(`<div class="stack" style="gap:6px"><p class="eyebrow">${esc(p.programme_title || t('session'))}</p>
         <h1 style="font-size:32px;line-height:1.05">${t('hello')} ${first}</h1></div>
       <div class="today">${ring(done, total)}
         <div class="stack" style="gap:4px"><strong style="font-size:17px">${t('session')}</strong>
-        <span class="small" style="color:var(--muted-dark)">${status}</span></div></div>
-    </div>
-    <div class="section">
-      <p class="eyebrow" style="margin:0 2px 4px">${t('today')}</p>
-      ${list}
-    </div>
-    ${p.coach_note ? `<div class="section"><div class="card note"><p class="eyebrow" style="margin-bottom:6px">${t('coachNote')}</p><p style="margin:0;line-height:1.55;white-space:pre-line">${esc(p.coach_note)}</p></div></div>` : ''}
+        <span class="small" style="color:var(--muted-dark)">${status}</span></div></div>`)
+    + `<div class="section"><p class="eyebrow" style="margin:0 2px 4px">${t('today')}</p>${list}</div>
     <div class="section">
       <div class="appt">
         <p class="eyebrow">${t('nextAppt')}</p>
@@ -195,6 +225,68 @@ function viewHome() {
       <a href="privacy.html">${t('privacy')}</a>
       <button id="b-logout">${t('logout')}</button>
     </div>`;
+}
+
+function tabNotes() {
+  const list = S.notes.length
+    ? S.notes.map((n) => `<article class="card note stack" style="gap:8px">
+        <p class="eyebrow">${fmtDate(n.created_at, { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+        <p style="margin:0;line-height:1.6;white-space:pre-line">${esc(n.body)}</p></article>`).join('')
+    : `<p class="card muted" style="margin:0;line-height:1.5">${t('noNotes')}</p>`;
+  return hero(`<h1 style="font-size:30px">${t('notesTitle')}</h1>`) + `<div class="section" style="gap:12px">${list}</div>`;
+}
+
+function tabSessions() {
+  const list = S.sessions.length
+    ? S.sessions.map((x) => `<article class="card stack" style="gap:8px">
+        <div class="row"><strong style="font:600 17px Saira,sans-serif">${esc(x.service || '—')}</strong>
+          <span class="small muted">${fmtDate(x.session_date, { day: 'numeric', month: 'long', year: 'numeric' })}</span></div>
+        ${x.summary ? `<p style="margin:0;line-height:1.6;white-space:pre-line">${esc(x.summary)}</p>` : ''}</article>`).join('')
+    : `<p class="card muted" style="margin:0;line-height:1.5">${t('noSessions')}</p>`;
+  return hero(`<h1 style="font-size:30px">${t('sessionsTitle')}</h1>`)
+    + `<div class="section" style="gap:12px">${list}
+      <a class="btn ink" href="${BOOKING_URL}" target="_blank" rel="noopener" style="margin-top:6px">${t('book')}</a></div>`;
+}
+
+function painBars(logs, nDays) {
+  const days = Array.from({ length: nDays }, (_, k) => daysAgo(nDays - 1 - k));
+  return days.map((d) => {
+    const v = logs.filter((l) => l.done_on === d && l.pain !== null).map((l) => l.pain);
+    if (!v.length) return '<div class="none"></div>';
+    const avg = v.reduce((a, b) => a + b, 0) / v.length;
+    return `<div style="height:${Math.max(4, avg * 10)}%" title="${d} : ${avg.toFixed(1)}"></div>`;
+  }).join('');
+}
+
+function stats(logs) {
+  const set = new Set(logs.map((l) => l.done_on));
+  const active7 = Array.from({ length: 7 }, (_, k) => daysAgo(k)).filter((d) => set.has(d)).length;
+  let streak = 0;
+  for (let k = set.has(daysAgo(0)) ? 0 : 1; set.has(daysAgo(k)); k++) streak++;
+  const p7 = logs.filter((l) => l.done_on >= daysAgo(6) && l.pain !== null).map((l) => l.pain);
+  const avg7 = p7.length ? (p7.reduce((a, b) => a + b, 0) / p7.length).toFixed(1) : '—';
+  return { active7, streak, total: logs.length, avg7 };
+}
+
+function tabProgress() {
+  const s = stats(S.logs30);
+  const hasPain = S.logs30.some((l) => l.pain !== null);
+  const tile = (v, l) => `<div class="card stat"><strong>${v}</strong><span class="small muted">${l}</span></div>`;
+  return hero(`<h1 style="font-size:30px">${t('progressTitle')}</h1>`)
+    + `<div class="section"><div class="stats">
+        ${tile(`${s.active7}/7`, t('daysActive'))}${tile(t('days', s.streak), t('streak'))}
+        ${tile(s.total, t('doneMonth'))}${tile(s.avg7, t('avgPain'))}</div></div>
+      <div class="section"><div class="card stack">
+        <strong>${t('painTrend')}</strong>
+        ${hasPain ? `<div class="bars" role="img" aria-label="${t('painChartLabel')}">${painBars(S.logs30, 30)}</div>
+          <div class="pain-legend"><span>${fmtDate(daysAgo(29), { day: 'numeric', month: 'short' })}</span><span>${fmtDate(daysAgo(0), { day: 'numeric', month: 'short' })}</span></div>`
+          : `<p class="muted" style="margin:0;line-height:1.5">${t('noPainData')}</p>`}
+      </div></div>`;
+}
+
+function viewHome() {
+  const body = { exos: tabExos, notes: tabNotes, sessions: tabSessions, progress: tabProgress }[S.tab] || tabExos;
+  return `<div class="with-tabbar">${body()}</div>${tabBar()}`;
 }
 
 function viewExo(id) {
@@ -254,6 +346,8 @@ async function loadAll() {
     return render();
   }
   S.loadError = null;
+  // Le coach arrive directement sur son panneau (?client=1 pour voir le portail client).
+  if (prof.is_coach && !new URLSearchParams(location.search).has('client')) { location.replace('coach.html'); return; }
   S.profile = prof;
   if (!localStorage.getItem('fbm-lang') && prof.lang) S.lang = prof.lang;
   const { data: items } = await sb.from('assignments')
@@ -262,6 +356,13 @@ async function loadAll() {
   S.items = (items || []).filter((i) => i.exercises);
   const { data: logs } = await sb.from('logs').select('*').eq('client_id', uid).eq('done_on', localDate());
   S.logs = Object.fromEntries((logs || []).map((l) => [l.assignment_id, l]));
+  render();
+  const [n, se, l30] = await Promise.all([
+    sb.from('notes').select('*').eq('client_id', uid).order('created_at', { ascending: false }),
+    sb.from('sessions').select('*').eq('client_id', uid).order('session_date', { ascending: false }),
+    sb.from('logs').select('assignment_id, done_on, pain').eq('client_id', uid).gte('done_on', daysAgo(29)),
+  ]);
+  S.notes = n.data || []; S.sessions = se.data || []; S.logs30 = l30.data || [];
   render();
 }
 
@@ -279,6 +380,7 @@ el.addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.lang) return setLang(b.dataset.lang);
+  if (b.dataset.tab) { S.tab = b.dataset.tab; window.scrollTo(0, 0); return render(); }
   if (b.dataset.open) { S.msg = ''; location.hash = `exo/${b.dataset.open}`; return; }
   if (b.id === 'b-back') { S.msg = ''; history.length > 1 ? history.back() : (location.hash = ''); return; }
   if (b.dataset.pain) {
@@ -305,6 +407,7 @@ el.addEventListener('click', async (e) => {
     const { data, error } = await sb.from('logs').upsert(row, { onConflict: 'assignment_id,done_on' }).select().single();
     if (error) { S.msg = t('error'); S.err = true; return render(); }
     S.logs[id] = data; S.msg = ''; delete S.pain[id];
+    S.logs30 = S.logs30.filter((l) => !(l.assignment_id === id && l.done_on === data.done_on)).concat([{ ...data }]);
     location.hash = '';
     return;
   }

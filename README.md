@@ -29,6 +29,9 @@ Portal web para que los clientes de Andrés vean sus ejercicios con video, los m
    El acceso es con **correo + contraseña**. « Mot de passe oublié » envía un enlace por correo para elegir una nueva.
 5. **Project Settings → API**: copia la *Project URL* y la clave *anon / publishable* en `config.js`.
 
+### 1b. Notas y sesiones (migración 002)
+En **SQL Editor → New query**, pega `supabase/migration-002-notes-seances.sql` y pulsa **Run**. Activa las notas (visibles o privadas) y el registro de sesiones.
+
 ### 2. Publicar (GitHub Pages)
 1. Sube estos archivos a un repositorio (p. ej. `FunctionACool/fbm-portal`).
 2. **Settings → Pages**: Source = *Deploy from a branch*, rama `main`, carpeta `/ (root)`.
