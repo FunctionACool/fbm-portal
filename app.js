@@ -6,8 +6,9 @@ import { startPsy } from './psy.js';
 // Aperçu du fond animé : ?fond=psy (mémorisé sur cet appareil ; ?fond=photo pour revenir).
 const fondParam = new URLSearchParams(location.search).get('fond');
 try { if (fondParam) localStorage.setItem('fbm-fond', fondParam); } catch (_) {}
-const PSY = (fondParam || (() => { try { return localStorage.getItem('fbm-fond'); } catch (_) { return null; } })()) === 'psy';
-if (PSY) startPsy();
+const FOND = fondParam || (() => { try { return localStorage.getItem('fbm-fond'); } catch (_) { return null; } })();
+const PSY = ['psy', 'iris', 'flux'].includes(FOND);
+if (PSY) startPsy(FOND);
 
 const T = {
   fr: {
