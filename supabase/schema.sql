@@ -180,6 +180,13 @@ create policy logs_update on public.logs
 create policy logs_delete on public.logs
   for delete to authenticated using (client_id = auth.uid() or public.is_coach());
 
+-- ---------- Droits d'accès de l'application ---------------------------
+-- (Les projets Supabase récents ne les donnent plus automatiquement.)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.invites, public.exercises, public.assignments, public.logs to authenticated;
+grant select, delete on public.profiles to authenticated;
+grant execute on function public.is_coach() to authenticated;
+
 -- ---------- Vidéos : bucket privé --------------------------------------
 
 insert into storage.buckets (id, name, public)
