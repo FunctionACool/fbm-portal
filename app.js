@@ -1,7 +1,7 @@
 // Portail client · Functional Body Method
-import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612061806';
-import { BOOKING_URL } from './config.js?v=202612061806';
-import { startPsy } from './psy.js?v=202612061806';
+import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612061808';
+import { BOOKING_URL } from './config.js?v=202612061808';
+import { startPsy } from './psy.js?v=202612061808';
 
 // Fond de l'écran de connexion : « Flux » animé par défaut.
 // Aperçus possibles : ?fond=psy, ?fond=iris, ?fond=photo.

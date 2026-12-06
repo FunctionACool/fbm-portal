@@ -1,6 +1,6 @@
 // Panneau coach · Functional Body Method (mobile d'abord, français)
-import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612061806';
-import { BOOKING_URL } from './config.js?v=202612061806';
+import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612061808';
+import { BOOKING_URL } from './config.js?v=202612061808';
 
 const el = document.getElementById('app');
 const dlg = document.getElementById('dlg');
@@ -290,16 +290,36 @@ function render() {
 const PORTAL = location.hostname.endsWith('functionalbodymethod.com') ? 'https://app.functionalbodymethod.com/' : location.origin + location.pathname.replace(/coach\.html$/, '');
 function inviteText(name, email) {
   const p = (name || '').split(' ')[0];
-  return `Bonjour${p ? ' ' + p : ''},\n\nJe vous ai ouvert un accès à mon portail Functional Body Method : vos exercices en vidéo, vos notes et votre suivi.\n\n1. Ouvrez ${PORTAL}\n2. Touchez « Première visite ? Créer mon compte »\n3. Utilisez ce courriel : ${email}\n\n(EN: open the link, tap “First visit? Create my account” and use this email.)\n\nAndrés`;
+  const url = PORTAL.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  return `Bonjour${p ? ' ' + p : ''},
+
+J’ai le plaisir de vous ouvrir votre espace privé Functional Body Method.
+
+Vous y retrouverez votre programme personnalisé, vos exercices en vidéo, mes notes après chaque séance et le suivi de votre progression, réunis en un seul endroit.
+
+Pour y accéder :
+→ ${url}
+→ « Première visite ? Créer mon compte »
+→ Votre courriel : ${email}
+
+Cet accès vous est personnellement réservé.
+
+Au plaisir de vous accompagner,
+Andrés Romero
+Functional Body Method
+
+—
+
+Your private Functional Body Method space is ready: your personalised programme, exercise videos, session notes and progress, all in one place. Open the link above, tap “First visit? Create my account” and use ${email}.`;
 }
 function openShare(name, email) {
   const txt = inviteText(name, email);
   const wa = `https://wa.me/?text=${encodeURIComponent(txt)}`;
-  const mail = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Votre accès · Functional Body Method')}&body=${encodeURIComponent(txt)}`;
+  const mail = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Votre espace privé · Functional Body Method')}&body=${encodeURIComponent(txt)}`;
   dlg.innerHTML = `<div class="stack">
     <h2 style="font-size:22px">Envoyer l’invitation</h2>
     <p class="small muted" style="margin:0">${esc(email)} peut maintenant créer son compte. Envoyez-lui ce message :</p>
-    <textarea class="input" id="share-txt" readonly style="min-height:190px;font-size:14px">${esc(txt)}</textarea>
+    <textarea class="input" id="share-txt" readonly style="min-height:260px;font-size:14px">${esc(txt)}</textarea>
     <a class="btn" href="${wa}" target="_blank" rel="noopener" style="background:#1f9d55">WhatsApp</a>
     <a class="btn ink" href="${mail}">Courriel</a>
     <div class="row" style="gap:8px;flex-wrap:nowrap">
