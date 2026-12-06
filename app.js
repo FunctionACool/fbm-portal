@@ -3,10 +3,9 @@ import { sb, configured, esc, localDate, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, 
 import { BOOKING_URL } from './config.js';
 import { startPsy } from './psy.js';
 
-// Aperçu du fond animé : ?fond=psy (mémorisé sur cet appareil ; ?fond=photo pour revenir).
-const fondParam = new URLSearchParams(location.search).get('fond');
-try { if (fondParam) localStorage.setItem('fbm-fond', fondParam); } catch (_) {}
-const FOND = fondParam || (() => { try { return localStorage.getItem('fbm-fond'); } catch (_) { return null; } })();
+// Fond de l'écran de connexion : « Flux » animé par défaut.
+// Aperçus possibles : ?fond=psy, ?fond=iris, ?fond=photo.
+const FOND = new URLSearchParams(location.search).get('fond') || 'flux';
 const PSY = ['psy', 'iris', 'flux'].includes(FOND);
 if (PSY) startPsy(FOND);
 
