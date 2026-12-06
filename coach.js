@@ -133,7 +133,8 @@ function viewDash() {
     ? `<button class="lrow" data-client="${a.c.id}"><span class="dot" style="background:${color[a.level]}"></span>
         <span style="flex:1;min-width:0"><strong>${esc(a.c.full_name || a.c.email)}</strong><br><span class="small" style="color:${color[a.level]}">${a.text}</span></span><span aria-hidden="true">›</span></button>`
     : `<div class="lrow"><span class="dot" style="background:${color.info}"></span>
-        <span style="flex:1;min-width:0"><strong>${esc(a.invite.full_name || a.invite.email)}</strong><br><span class="small muted">${a.text}</span></span></div>`).join('');
+        <span style="flex:1;min-width:0"><strong>${esc(a.invite.full_name || a.invite.email)}</strong><br><span class="small muted">${a.text}</span></span>
+        <button class="btn outline small" data-resend="${esc(a.invite.email)}">Envoyer</button></div>`).join('');
   return header('Bonjour Andrés', today)
     + `<div class="section">${msgBox()}<div class="stats">
         ${tile(S.clients.length, 'Clients')}${tile(avgAdh, 'Assiduité moyenne (7 j)')}
@@ -160,7 +161,8 @@ function viewClients() {
   }).join('');
   const pend = S.invites.map((i) => `<div class="lrow"><span class="avatar" style="background:var(--line);color:var(--muted)">…</span>
       <span style="flex:1;min-width:0"><strong>${esc(i.full_name || i.email)}</strong><br><span class="small muted">${esc(i.email)}</span></span>
-      <button class="btn danger small" data-uninvite="${esc(i.email)}">Retirer</button></div>`).join('');
+      <button class="btn outline small" data-resend="${esc(i.email)}">Envoyer</button>
+      <button class="btn danger small" data-uninvite="${esc(i.email)}" aria-label="Retirer l’invitation">✕</button></div>`).join('');
   return header('Clients', `${S.clients.length} client${S.clients.length > 1 ? 's' : ''} · assiduité sur 7 jours`)
     + `<div class="section">${msgBox()}
         <div class="row" style="gap:10px;flex-wrap:nowrap">
@@ -285,10 +287,33 @@ function render() {
 
 // ---------------- Dialogues ----------------
 
+const PORTAL = location.hostname.endsWith('functionalbodymethod.com') ? 'https://app.functionalbodymethod.com/' : location.origin + location.pathname.replace(/coach\.html$/, '');
+function inviteText(name, email) {
+  const p = (name || '').split(' ')[0];
+  return `Bonjour${p ? ' ' + p : ''},\n\nJe vous ai ouvert un accès à mon portail Functional Body Method : vos exercices en vidéo, vos notes et votre suivi.\n\n1. Ouvrez ${PORTAL}\n2. Touchez « Première visite ? Créer mon compte »\n3. Utilisez ce courriel : ${email}\n\n(EN: open the link, tap “First visit? Create my account” and use this email.)\n\nAndrés`;
+}
+function openShare(name, email) {
+  const txt = inviteText(name, email);
+  const wa = `https://wa.me/?text=${encodeURIComponent(txt)}`;
+  const mail = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Votre accès · Functional Body Method')}&body=${encodeURIComponent(txt)}`;
+  dlg.innerHTML = `<div class="stack">
+    <h2 style="font-size:22px">Envoyer l’invitation</h2>
+    <p class="small muted" style="margin:0">${esc(email)} peut maintenant créer son compte. Envoyez-lui ce message :</p>
+    <textarea class="input" id="share-txt" readonly style="min-height:190px;font-size:14px">${esc(txt)}</textarea>
+    <a class="btn" href="${wa}" target="_blank" rel="noopener" style="background:#1f9d55">WhatsApp</a>
+    <a class="btn ink" href="${mail}">Courriel</a>
+    <div class="row" style="gap:8px;flex-wrap:nowrap">
+      ${navigator.share ? '<button class="btn outline small" type="button" id="b-share" style="flex:1">Partager…</button>' : ''}
+      <button class="btn outline small" type="button" id="b-copy" style="flex:1">Copier le message</button></div>
+    <button class="btn outline small" type="button" data-close>Fermer</button></div>`;
+  dlg.dataset.txt = txt;
+  if (!dlg.open) dlg.showModal();
+}
+
 function openInvite() {
   dlg.innerHTML = `<form id="f-invite" class="stack">
     <h2 style="font-size:22px">Nouveau client</h2>
-    <p class="small muted" style="margin:0">Il pourra ensuite créer son compte sur le portail avec ce courriel.</p>
+    <p class="small muted" style="margin:0">Ensuite, vous pourrez lui envoyer l’invitation par WhatsApp ou par courriel.</p>
     <div class="field"><label for="i-name">Nom complet</label><input class="input" id="i-name" required></div>
     <div class="field"><label for="i-email">Courriel</label><input class="input" id="i-email" type="email" required></div>
     <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn outline small" type="button" data-close>Annuler</button><button class="btn small" type="submit">Inviter</button></div>
@@ -329,6 +354,7 @@ el.addEventListener('click', async (ev) => {
   if (b.dataset.client) { S.view = 'client'; S.ctab = 'notes'; S.msg = ''; window.scrollTo(0, 0); return loadClient(b.dataset.client); }
   if (b.id === 'b-invite') return openInvite();
   if (b.dataset.edit) return openExercise(b.dataset.edit);
+  if (b.dataset.resend) { const i = S.invites.find((x) => x.email === b.dataset.resend); return openShare(i?.full_name, b.dataset.resend); }
   if (b.dataset.uninvite) { S.msg = ''; await sb.from('invites').delete().eq('email', b.dataset.uninvite); return loadBase(); }
   if (b.dataset.toggle) {
     const a = S.assignments.find((x) => x.id === b.dataset.toggle);
@@ -407,6 +433,12 @@ dlg.addEventListener('click', async (ev) => {
   const b = ev.target.closest('button');
   if (!b) return;
   if (b.hasAttribute('data-close')) return dlg.close();
+  if (b.id === 'b-copy') {
+    try { await navigator.clipboard.writeText(dlg.dataset.txt); b.textContent = 'Copié ✓'; }
+    catch (_) { const ta = dlg.querySelector('#share-txt'); ta.select(); document.execCommand('copy'); b.textContent = 'Copié ✓'; }
+    return;
+  }
+  if (b.id === 'b-share') { try { await navigator.share({ title: 'Functional Body Method', text: dlg.dataset.txt }); } catch (_) {} return; }
   if (b.hasAttribute('data-delete-ex')) {
     const id = dlg.querySelector('form').dataset.id;
     const e = S.exercises.find((x) => x.id === id);
@@ -425,10 +457,14 @@ dlg.addEventListener('submit', async (ev) => {
   btn.disabled = true;
   if (f.id === 'f-invite') {
     const email = f.querySelector('#i-email').value.trim().toLowerCase();
-    const { error } = await sb.from('invites').insert({ email, full_name: f.querySelector('#i-name').value.trim() });
-    dlg.close();
-    const link = location.origin + location.pathname.replace('coach.html', '');
-    flash(error ? `Erreur : ${error.message}` : `${email} est invité. Envoyez-lui ce lien pour créer son compte : ${link}`, !!error);
+    const name = f.querySelector('#i-name').value.trim();
+    const { error } = await sb.from('invites').insert({ email, full_name: name });
+    if (error) {
+      dlg.close();
+      flash(/duplicate|unique/i.test(error.message) ? `${email} est déjà invité.` : `Erreur : ${error.message}`, true);
+      return loadBase();
+    }
+    openShare(name, email);
     return loadBase();
   }
   if (f.id === 'f-exercise') {
