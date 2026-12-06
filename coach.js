@@ -1,6 +1,6 @@
 // Panneau coach · Functional Body Method (mobile d'abord, français)
-import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612061808';
-import { BOOKING_URL } from './config.js?v=202612061808';
+import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612061823';
+import { BOOKING_URL } from './config.js?v=202612061823';
 
 const el = document.getElementById('app');
 const dlg = document.getElementById('dlg');
@@ -122,6 +122,19 @@ function tabBar() {
 
 const tile = (v, l) => `<div class="card stat"><strong>${v}</strong><span class="small muted">${l}</span></div>`;
 
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; if (S.view === 'dash') render(); });
+const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+function installCard() {
+  if (standalone()) return '';
+  const how = isIOS ? 'Touchez Partager, puis « Sur l’écran d’accueil ».'
+    : installEvt ? 'Votre panneau s’ouvrira en plein écran, comme une vraie app.' : 'Menu ⋮ du navigateur, puis « Installer l’application » ou « Ajouter à l’écran d’accueil ».';
+  return `<div class="section"><div class="card stack" style="gap:8px"><strong>Installer l’app sur votre téléphone</strong>
+    <p class="small muted" style="margin:0;line-height:1.5">${how}</p>
+    ${!isIOS && installEvt ? '<button class="btn small" id="b-install" style="align-self:flex-start">Installer</button>' : ''}</div></div>`;
+}
+
 function viewDash() {
   const today = new Intl.DateTimeFormat('fr-CA', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
   const adh = S.clients.map((c) => clientStats(c.id).adherence).filter((x) => x !== null);
@@ -144,6 +157,7 @@ function viewDash() {
       <div class="section"><div class="row" style="gap:10px">
         <button class="btn" id="b-invite" style="flex:1">+ Nouveau client</button>
         <a class="btn outline" href="${BOOKING_URL}" target="_blank" rel="noopener" style="flex:1">Setmore ↗</a></div></div>
+      ${installCard()}
       <div class="foot"><a href="index.html?client=1">Voir le portail client</a><button id="b-logout">Se déconnecter</button></div>`;
 }
 
@@ -367,6 +381,7 @@ el.addEventListener('input', (ev) => { if (ev.target.id === 'q') { S.q = ev.targ
 el.addEventListener('click', async (ev) => {
   const b = ev.target.closest('button');
   if (!b) return;
+  if (b.id === 'b-install' && installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; return render(); }
   if (b.dataset.view) { S.view = b.dataset.view; S.msg = ''; window.scrollTo(0, 0); return render(); }
   if (b.dataset.ctab) { S.ctab = b.dataset.ctab; S.msg = ''; return render(); }
   if (b.id === 'b-back') { S.view = 'clients'; S.msg = ''; return render(); }
