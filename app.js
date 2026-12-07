@@ -1,8 +1,8 @@
 // Portail client · Functional Body Method
-import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612061914';
-import { BOOKING_URL } from './config.js?v=202612061914';
-import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612061914';
-import { startPsy } from './psy.js?v=202612061914';
+import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612061923';
+import { BOOKING_URL } from './config.js?v=202612061923';
+import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612061923';
+import { startPsy } from './psy.js?v=202612061923';
 
 // Fond de l'écran de connexion : « Flux » animé par défaut.
 // Aperçus possibles : ?fond=psy, ?fond=iris, ?fond=photo.
@@ -32,7 +32,7 @@ const T = {
     consentBox: "J'ai lu la politique de confidentialité et j'accepte que ces renseignements soient conservés.",
     privacy: 'Politique de confidentialité', accept: 'Continuer',
     installTitle: 'Installez l’app sur votre téléphone', installAndroid: 'Elle s’ouvrira en plein écran et vous resterez connecté.', installBtn: 'Installer', installMenu: 'Ouvrez le menu ⋮ du navigateur, puis « Ajouter à l’écran d’accueil ». Vous resterez connecté et l’app s’ouvrira en plein écran.', installIOS: 'Touchez le bouton Partager, puis « Sur l’écran d’accueil ». Vous resterez connecté et l’app s’ouvrira en plein écran.', later: 'Plus tard',
-    hello: 'Bonjour', today: "Exercices d'aujourd'hui", session: "Séance du jour",
+    hello: 'Bonjour', today: 'Exercices correctifs du jour', session: "Séance du jour",
     tabExos: 'Exercices', tabNotes: 'Notes', tabSessions: 'Séances', tabProgress: 'Progrès',
     notesTitle: 'Notes d’Andrés', noNotes: 'Les notes et conseils d’Andrés apparaîtront ici.',
     sessionsTitle: 'Vos séances', noSessions: 'Le résumé de vos séances avec Andrés apparaîtra ici.',
@@ -68,7 +68,7 @@ const T = {
     consentBox: 'I have read the privacy policy and agree that this information may be stored.',
     privacy: 'Privacy policy', accept: 'Continue',
     installTitle: 'Install the app on your phone', installAndroid: 'It will open full screen and keep you logged in.', installBtn: 'Install', installMenu: 'Open the browser menu ⋮, then “Add to Home screen”. You will stay logged in and the app will open full screen.', installIOS: 'Tap the Share button, then “Add to Home Screen”. You will stay logged in and the app will open full screen.', later: 'Later',
-    hello: 'Hello', today: "Today's exercises", session: "Today's session",
+    hello: 'Hello', today: "Today's corrective exercises", session: "Today's session",
     tabExos: 'Exercises', tabNotes: 'Notes', tabSessions: 'Sessions', tabProgress: 'Progress',
     notesTitle: 'Notes from Andrés', noNotes: 'Notes and advice from Andrés will appear here.',
     sessionsTitle: 'Your sessions', noSessions: 'Summaries of your sessions with Andrés will appear here.',

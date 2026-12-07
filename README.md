@@ -38,6 +38,9 @@ En **SQL Editor → New query**, pega `supabase/migration-003-entrainements.sql`
 ### 1d. Circuitos minuteur (migración 004)
 En **SQL Editor → New query**, pega `supabase/migration-004-circuit-timer.sql` y pulsa **Run**. Añade el color por línea y las líneas de descanso.
 
+### 1e. Entrenamientos por cliente (migración 005)
+En **SQL Editor → New query**, pega `supabase/migration-005-entrainements-par-client.sql` y pulsa **Run**. Cada cliente tiene sus propios entrenamientos; la biblioteca guarda modelos que se copian.
+
 ### 2. Publicar (GitHub Pages)
 1. Sube estos archivos a un repositorio (p. ej. `FunctionACool/fbm-portal`).
 2. **Settings → Pages**: Source = *Deploy from a branch*, rama `main`, carpeta `/ (root)`.

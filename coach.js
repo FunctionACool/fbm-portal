@@ -1,7 +1,7 @@
 // Panneau coach · Functional Body Method (mobile d'abord, français)
-import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612061914';
-import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612061914';
-import { BOOKING_URL } from './config.js?v=202612061914';
+import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612061923';
+import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612061923';
+import { BOOKING_URL } from './config.js?v=202612061923';
 
 const el = document.getElementById('app');
 const dlg = document.getElementById('dlg');
@@ -51,7 +51,7 @@ async function loadBase() {
     sb.from('client_workouts').select('id, client_id, workout_id, active'),
     sb.from('workout_sessions').select('id', { count: 'exact', head: true }).gte('finished_at', since7),
   ]);
-  S.workouts = wk.data || []; S.allPlans = pl.data || []; S.weekWk = ws.count || 0;
+  S.workouts = (wk.data || []).filter((x) => !x.client_id); S.allPlans = pl.data || []; S.weekWk = ws.count || 0;
   S.wkMissing = !!wk.error;
   const [c, i, e, r, a] = await Promise.all([
     sb.from('profiles').select('*').eq('is_coach', false).order('full_name'),
@@ -84,7 +84,7 @@ async function loadClient(id) {
   if (n.error || se.error) { S.msg = 'Notes et séances pas encore activées : exécutez le fichier migration-002 dans Supabase.'; S.err = true; }
   S.assignments = a.data || []; S.logs = l.data || []; S.notes = n.data || []; S.sessions = se.data || [];
   const [cp, cs] = await Promise.all([
-    sb.from('client_workouts').select('*, workouts(title, format, rounds)').eq('client_id', id).order('created_at', { ascending: false }),
+    sb.from('client_workouts').select('*, workouts(title, format, rounds, client_id)').eq('client_id', id).order('created_at', { ascending: false }),
     sb.from('workout_sessions').select('*').eq('client_id', id).order('finished_at', { ascending: false }),
   ]);
   S.cplans = cp.data || []; S.cwsessions = cs.data || [];
@@ -417,10 +417,14 @@ el.addEventListener('click', async (ev) => {
   if (b.dataset.view) { S.view = b.dataset.view; S.msg = ''; window.scrollTo(0, 0); return render(); }
   if (b.dataset.ctab) { S.ctab = b.dataset.ctab; S.msg = ''; return render(); }
   if (b.id === 'b-back') {
-    if (S.view === 'wbuild') { if (!confirm('Quitter sans enregistrer ?')) return; S.wedit = null; S.view = S.selected && S.ctab === 'wk' && S.fromClient ? 'client' : 'library'; S.fromClient = false; S.msg = ''; return render(); }
+    if (S.view === 'wbuild') { if (!confirm('Quitter sans enregistrer ?')) return; const back = S.wedit?.client_id || S.fromClient; S.wedit = null; S.view = back ? 'client' : 'library'; S.fromClient = false; S.msg = ''; return render(); }
     S.view = 'clients'; S.msg = ''; return render();
   }
   if (b.dataset.wlib) { S.wlib = b.dataset.wlib; S.msg = ''; return render(); }
+  if (b.dataset.cnew) { S.newFormat = b.dataset.cnew; S.fromClient = true; return openBuilder('new', S.selected); }
+  if (b.hasAttribute('data-showlib')) { S.showLib = !S.showLib; return render(); }
+  if (b.dataset.pcfg) { S.cfgOpen = S.cfgOpen === b.dataset.pcfg ? null : b.dataset.pcfg; return render(); }
+  if (b.dataset.ptest) { location.href = `index.html?preview=${b.dataset.ptest}`; return; }
   if (b.dataset.wnew) { S.newFormat = b.dataset.wnew; S.fromClient = false; return openBuilder('new'); }
   if (b.dataset.wedit) { S.fromClient = S.view === 'client'; return openBuilder(b.dataset.wedit); }
   if (b.dataset.wformat) {
@@ -446,7 +450,13 @@ el.addEventListener('click', async (ev) => {
     await sb.from('workouts').delete().eq('id', S.wedit.id); S.wedit = null; S.view = 'library'; S.msg = 'Entraînement supprimé.'; S.err = false; return loadBase();
   }
   if (b.dataset.ptoggle) { const p = S.cplans.find((x) => x.id === b.dataset.ptoggle); await sb.from('client_workouts').update({ active: !p.active }).eq('id', p.id); return loadBase(); }
-  if (b.dataset.pdel) { if (!confirm('Retirer ce plan ? L’historique de ces entraînements sera aussi effacé.')) return; await sb.from('client_workouts').delete().eq('id', b.dataset.pdel); return loadBase(); }
+  if (b.dataset.pdel) {
+    if (!confirm('Retirer ce plan ? L’historique de ces entraînements sera aussi effacé.')) return;
+    const p = S.cplans.find((x) => x.id === b.dataset.pdel);
+    await sb.from('client_workouts').delete().eq('id', b.dataset.pdel);
+    if (p?.workouts?.client_id) await sb.from('workouts').delete().eq('id', p.workout_id);
+    return loadBase();
+  }
   if (b.id === 'b-logout') { await sb.auth.signOut(); location.href = 'index.html'; return; }
   if (b.dataset.client) { S.view = 'client'; S.ctab = 'wk'; S.msg = ''; window.scrollTo(0, 0); return loadClient(b.dataset.client); }
   if (b.id === 'b-invite') return openInvite();
@@ -538,8 +548,19 @@ el.addEventListener('submit', async (ev) => {
   if (f.id === 'f-plan') {
     const days = [...f.querySelectorAll('input[name=day]:checked')].map((x) => +x.value);
     if (!days.length) { S.msg = 'Choisissez au moins un jour.'; S.err = true; return render(); }
-    const { error } = await sb.from('client_workouts').insert({ client_id: S.selected, workout_id: val('#pl-w'), start_date: val('#pl-start'), weeks: +val('#pl-weeks'), days });
-    done(error, 'Plan assigné. Le client le voit dans son onglet Exercices.');
+    const cp = await copyWorkoutFor(val('#pl-w'), S.selected);
+    if (cp.error) { done(cp.error); return render(); }
+    const { error } = await sb.from('client_workouts').insert({ client_id: S.selected, workout_id: cp.id, start_date: val('#pl-start'), weeks: +val('#pl-weeks'), days });
+    S.showLib = false;
+    done(error, 'Plan assigné (copie personnelle : vous pouvez l’ajuster sans toucher aux autres clients).');
+    return loadBase();
+  }
+  if (f.id === 'f-plancfg') {
+    const days = [...f.querySelectorAll('input[name=day]:checked')].map((x) => +x.value);
+    if (!days.length) { S.msg = 'Choisissez au moins un jour.'; S.err = true; return render(); }
+    const { error } = await sb.from('client_workouts').update({ start_date: val('#pc-start'), weeks: +val('#pc-weeks'), days }).eq('id', f.dataset.id);
+    S.cfgOpen = null;
+    done(error, 'Plan mis à jour.');
     return loadBase();
   }
   if (f.id === 'f-profile') {
@@ -674,6 +695,19 @@ function parseDur(v) {
 }
 const durTxt = (sec) => !sec ? '' : sec % 60 === 0 && sec >= 60 ? `${sec / 60} min` : sec > 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : String(sec);
 let itemKey = 0;
+const PLAN_DEFAULT = () => ({ start_date: localDate(), weeks: 4, days: [1, 3, 5] });
+
+// Copie un modèle (et ses exercices) pour un client : ses réglages n'affectent que lui.
+async function copyWorkoutFor(templateId, clientId) {
+  const { data: w, error } = await sb.from('workouts').select('*, workout_items(*)').eq('id', templateId).single();
+  if (error) return { error };
+  const { id, created_at, workout_items, ...rest } = w;
+  const r = await sb.from('workouts').insert({ ...rest, client_id: clientId }).select().single();
+  if (r.error) return { error: r.error };
+  const items = (workout_items || []).map(({ id: _i, workout_id, ...it }) => ({ ...it, workout_id: r.data.id }));
+  if (items.length) { const e2 = await sb.from('workout_items').insert(items); if (e2.error) return { error: e2.error }; }
+  return { id: r.data.id };
+}
 const blankItem = () => ({ _k: ++itemKey, exercise_id: '', name: '', sets: '3', reps: '10', dur: '', weight: '', rest: '60', notes: '', color: '', is_rest: false, m: '00', s: '40' });
 const pad2 = (n) => String(n).padStart(2, '0');
 function blankRow(rest, prev) {
@@ -700,18 +734,18 @@ function viewWorkoutsLib() {
     + `<div class="section">${msgBox()}${libSeg()}
         ${S.wkMissing ? '<p class="msg err">Les entraînements ne sont pas encore activés : exécutez le fichier migration-003 dans Supabase.</p>' : ''}
         <div class="row" style="gap:8px;flex-wrap:nowrap"><button class="btn" data-wnew="circuit" style="flex:1">+ Circuit</button><button class="btn ink" data-wnew="series" style="flex:1">+ Gym</button></div>
-        <div class="card list-card">${rows || '<p class="muted" style="margin:0;padding:6px 2px">Aucun entraînement. Créez-en un : séries et répétitions, ou circuit en tours.</p>'}</div></div>`;
+        <div class="card list-card">${rows || '<p class="muted" style="margin:0;padding:6px 2px">Aucun modèle. Les modèles servent de base réutilisable ; chaque client en reçoit une copie personnelle.</p>'}</div></div>`;
 }
 
-async function openBuilder(id) {
+async function openBuilder(id, clientId = null) {
   if (id === 'new') {
-    S.wedit = { id: null, title: '', description: '', format: S.newFormat || 'circuit', rounds: '3', round_rest: '', items: [] };
+    S.wedit = { id: null, client_id: clientId, title: '', description: '', format: S.newFormat || 'circuit', rounds: '3', round_rest: '', items: [] };
     if (S.wedit.format === 'circuit') { const a = blankRow(false); S.wedit.items.push(a, blankRow(true), blankRow(false, a)); } else S.wedit.items.push(blankItem());
   } else {
-    const x = S.workouts.find((w) => w.id === id);
+    const { data: x } = await sb.from('workouts').select('*').eq('id', id).single();
     const { data } = await sb.from('workout_items').select('*').eq('workout_id', id).order('sort');
     S.wedit = {
-      id, title: x.title, description: x.description, format: x.format, rounds: String(x.rounds), round_rest: durTxt(x.round_rest_sec),
+      id, client_id: x.client_id || null, title: x.title, description: x.description, format: x.format, rounds: String(x.rounds), round_rest: durTxt(x.round_rest_sec),
       items: (data || []).map((it) => ({ _k: ++itemKey, exercise_id: it.exercise_id || '', name: it.name, sets: String(it.sets), reps: it.reps, dur: durTxt(it.duration_sec), weight: it.weight, rest: durTxt(it.rest_sec), notes: it.notes, color: it.color || '', is_rest: !!it.is_rest, m: pad2(Math.floor(it.duration_sec / 60)), s: pad2(it.duration_sec % 60) })),
     };
     if (!S.wedit.items.length) S.wedit.items.push(blankItem());
@@ -722,6 +756,12 @@ async function openBuilder(id) {
 function viewBuilder() {
   const e = S.wedit; if (!e) { S.view = 'library'; return viewLibrary(); }
   return e.format === 'circuit' ? viewCircuitBuilder(e) : viewGymBuilder(e);
+}
+
+function ownerLabel(e) {
+  if (!e.client_id) return 'Modèle de la bibliothèque';
+  const c = S.clients.find((x) => x.id === e.client_id);
+  return `Pour ${esc(c?.full_name || c?.email || 'ce client')} uniquement`;
 }
 
 function formatSeg(e) {
@@ -743,7 +783,7 @@ function viewCircuitBuilder(e) {
   const opts = (sel) => `<option value="">Sans vidéo</option>` + S.exercises.filter((x) => x.video_path).map((x) => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.name_fr)}</option>`).join('');
   const vids = S.exercises.some((x) => x.video_path) ? e.items.map((it, i) => it.is_rest ? '' : `<div class="row" style="flex-wrap:nowrap;gap:8px"><span class="small" style="flex:1;min-width:0">${esc(it.name || '—')}</span>
       <select class="input" data-if="${i}:exercise_id" aria-label="Vidéo pour ${esc(it.name || 'cet exercice')}" style="height:40px;width:55%;font-size:14px">${opts(it.exercise_id)}</select></div>`).join('') : '';
-  return header(e.id ? 'Modifier le circuit' : 'Nouveau circuit', 'Bibliothèque', true)
+  return header(e.id ? 'Modifier le circuit' : 'Nouveau circuit', ownerLabel(e), true)
     + `<form id="f-workout" class="section wk-builder" style="gap:12px;padding-bottom:30px">${msgBox()}
       ${formatSeg(e)}
       <div class="card stack" style="gap:10px">
@@ -783,7 +823,7 @@ function viewGymBuilder(e) {
       </div>
       <div class="field"><label class="small muted" for="io-${it._k}">Consigne (facultatif)</label><input class="input" id="io-${it._k}" data-if="${i}:notes" value="${esc(it.notes)}" placeholder="Dos neutre, descendre lentement" style="height:48px"></div>
     </div>`).join('');
-  return header(e.id ? 'Modifier l’entraînement' : 'Nouvel entraînement gym', 'Bibliothèque', true)
+  return header(e.id ? 'Modifier l’entraînement' : 'Nouvel entraînement gym', ownerLabel(e), true)
     + `<form id="f-workout" class="section wk-builder" style="gap:14px;padding-bottom:30px">${msgBox()}${formatSeg(e)}
       <div class="card stack">
         <div class="field"><label for="w-title">Titre</label><input class="input" id="w-title" data-wf="title" required value="${esc(e.title)}" placeholder="Renforcement postural A"></div>
@@ -812,8 +852,9 @@ async function saveBuilder() {
     rounds: Math.min(50, Math.max(1, parseInt(e.rounds, 10) || 1)), round_rest_sec: parseDur(e.round_rest),
   };
   let id = e.id, error;
+  const isNew = !id;
   if (id) ({ error } = await sb.from('workouts').update(row).eq('id', id));
-  else { const r = await sb.from('workouts').insert(row).select().single(); error = r.error; id = r.data?.id; }
+  else { const r = await sb.from('workouts').insert({ ...row, client_id: e.client_id || null }).select().single(); error = r.error; id = r.data?.id; }
   if (error) return flash(`Erreur : ${error.message}`, true);
   await sb.from('workout_items').delete().eq('workout_id', id);
   const ex = Object.fromEntries(S.exercises.map((x) => [x.id, x]));
@@ -826,24 +867,48 @@ async function saveBuilder() {
     color: circuit ? (it.color || '') : '', is_rest: circuit ? !!it.is_rest : false,
   })));
   if (e2) return flash(`Erreur : ${e2.message}`, true);
-  if (S.testAfterSave) { S.testAfterSave = false; S.wedit.id = id; location.href = `index.html?preview=${id}`; return; }
+  if (S.testAfterSave) {
+    S.testAfterSave = false;
+    if (isNew && e.client_id) await sb.from('client_workouts').insert({ client_id: e.client_id, workout_id: id, ...PLAN_DEFAULT() });
+    location.href = `index.html?preview=${id}`; return;
+  }
+  if (e.client_id) {
+    if (isNew) await sb.from('client_workouts').insert({ client_id: e.client_id, workout_id: id, ...PLAN_DEFAULT() });
+    S.wedit = null; S.view = 'client'; S.ctab = 'wk'; S.selected = e.client_id;
+    S.msg = isNew ? 'Entraînement créé et ajouté au plan (Lu Me Ve, 4 semaines). Ajustez avec « Réglages ».' : 'Modifications enregistrées.'; S.err = false;
+    return loadBase();
+  }
   S.wedit = null; S.view = 'library'; S.wlib = 'workouts';
-  S.msg = 'Entraînement enregistré. Assignez-le à un client depuis son profil → Entraîn.'; S.err = false;
+  S.msg = 'Modèle enregistré. Pour l’utiliser : profil du client → Entraîn. → Depuis la bibliothèque.'; S.err = false;
   return loadBase();
 }
 
 // ---------- Onglet « Entraîn. » du profil client ----------
-function cWorkouts() {
-  const opts = S.workouts.map((x) => `<option value="${x.id}">${esc(x.title)}</option>`).join('');
-  const dayBoxes = DAYS.map((d, i) => `<label><input type="checkbox" name="day" value="${i + 1}" ${[1, 3, 5].includes(i + 1) ? 'checked' : ''}><span>${d}</span></label>`).join('');
-  const form = S.workouts.length ? `<form id="f-plan" class="card stack">
-      <strong>Assigner un entraînement</strong>
-      <select class="input" id="pl-w" aria-label="Entraînement">${opts}</select>
-      <div class="grid2s"><div class="field"><label for="pl-start">Début</label><input class="input" id="pl-start" type="date" value="${localDate()}"></div>
-        <div class="field"><label for="pl-weeks">Durée</label><select class="input" id="pl-weeks">${[1, 2, 3, 4, 6, 8, 10, 12].map((n) => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n} semaine${n > 1 ? 's' : ''}</option>`).join('')}</select></div></div>
-      <fieldset style="border:0;margin:0;padding:0" class="stack"><legend class="small muted" style="margin-bottom:6px">Jours d’entraînement</legend><div class="days">${dayBoxes}</div></fieldset>
-      <button class="btn small" type="submit">Assigner le plan</button></form>`
-    : `<div class="card stack"><p class="muted" style="margin:0">Créez d’abord un entraînement dans Bibliothèque → Entraînements.</p><button class="btn small" data-wedit="new">+ Nouvel entraînement</button></div>`;
+function cWorkouts(c) {
+  const name = esc((c.full_name || c.email).split(' ')[0]);
+  const opts = S.workouts.map((x) => `<option value="${x.id}">${esc(x.title)} · ${x.format === 'circuit' ? 'Circuit' : 'Gym'}</option>`).join('');
+  const dayBoxes = (sel) => DAYS.map((d, i) => `<label><input type="checkbox" name="day" value="${i + 1}" ${sel.includes(i + 1) ? 'checked' : ''}><span>${d}</span></label>`).join('');
+  const weeksSel = (id, v) => `<select class="input" id="${id}">${[1, 2, 3, 4, 5, 6, 8, 10, 12].map((n) => `<option value="${n}" ${n === v ? 'selected' : ''}>${n} semaine${n > 1 ? 's' : ''}</option>`).join('')}</select>`;
+  const create = `<div class="card stack" style="gap:10px">
+      <strong>Nouvel entraînement pour ${name}</strong>
+      <div class="row" style="gap:8px;flex-wrap:nowrap">
+        <button class="btn small" data-cnew="circuit" style="flex:1">+ Circuit</button>
+        <button class="btn ink small" data-cnew="series" style="flex:1">+ Gym</button></div>
+      ${S.workouts.length ? `<button class="btn outline small" data-showlib>${S.showLib ? 'Fermer' : 'Depuis la bibliothèque (modèles)'}</button>` : ''}
+      ${S.showLib && S.workouts.length ? `<form id="f-plan" class="stack" style="gap:10px">
+        <select class="input" id="pl-w" aria-label="Modèle">${opts}</select>
+        <div class="grid2s"><div class="field"><label for="pl-start">Début</label><input class="input" id="pl-start" type="date" value="${localDate()}"></div>
+          <div class="field"><label for="pl-weeks">Durée</label>${weeksSel('pl-weeks', 4)}</div></div>
+        <fieldset style="border:0;margin:0;padding:0" class="stack"><legend class="small muted" style="margin-bottom:6px">Jours</legend><div class="days">${dayBoxes([1, 3, 5])}</div></fieldset>
+        <p class="small muted" style="margin:0">Une copie personnelle sera créée pour ${name} : vos ajustements ne toucheront pas les autres clients.</p>
+        <button class="btn small" type="submit">Assigner</button></form>` : ''}
+    </div>`;
+  const form = create;
+  const cfgForm = (cw) => S.cfgOpen !== cw.id ? '' : `<form id="f-plancfg" data-id="${cw.id}" class="stack" style="gap:10px;border-top:1px solid var(--line);padding-top:12px">
+      <div class="grid2s"><div class="field"><label for="pc-start">Début</label><input class="input" id="pc-start" type="date" value="${cw.start_date}"></div>
+        <div class="field"><label for="pc-weeks">Durée</label>${weeksSel('pc-weeks', cw.weeks)}</div></div>
+      <div class="days">${dayBoxes(cw.days || [])}</div>
+      <button class="btn small" type="submit">Enregistrer les réglages</button></form>`;
   const plans = S.cplans.map((cw) => {
     const st = planStats(cw, S.cwsessions);
     const hist = S.cwsessions.filter((s) => s.client_workout_id === cw.id);
@@ -864,10 +929,14 @@ function cWorkouts() {
       <div class="planbar"><div style="width:${st.planned ? Math.min(100, Math.round((st.done / st.planned) * 100)) : 0}%"></div></div>
       ${hist.length > 1 ? `<div class="stack" style="gap:4px"><span class="small muted">Temps par séance (plus bas = plus rapide)</span><div class="bars" style="height:70px">${bars}</div></div>` : ''}
       ${hist.length ? `<div class="list-card" style="margin:0 -16px">${rows}</div>` : '<span class="small muted">Pas encore fait.</span>'}
+      <div class="row" style="gap:8px;flex-wrap:nowrap">
+        <button class="btn small" data-wedit="${cw.workout_id}" style="flex:2">Modifier ${cw.workouts?.format === 'circuit' ? 'le circuit' : 'l’entraînement'}</button>
+        <button class="btn ink small" data-ptest="${cw.workout_id}" style="flex:1">▶ Tester</button></div>
       <div class="row" style="gap:8px;justify-content:flex-start">
-        <button class="btn outline small" data-ptoggle="${cw.id}">${cw.active ? 'Mettre en pause' : 'Réactiver'}</button>
-        <button class="btn outline small" data-wedit="${cw.workout_id}">Modifier</button>
-        <button class="btn danger small" data-pdel="${cw.id}">Retirer</button></div></article>`;
+        <button class="btn outline small" data-pcfg="${cw.id}">${S.cfgOpen === cw.id ? 'Fermer' : 'Réglages (jours, durée)'}</button>
+        <button class="btn outline small" data-ptoggle="${cw.id}">${cw.active ? 'Pause' : 'Réactiver'}</button>
+        <button class="btn danger small" data-pdel="${cw.id}" aria-label="Retirer ce plan">✕</button></div>
+      ${cfgForm(cw)}</article>`;
   }).join('');
   return form + (plans || '<p class="muted" style="margin:4px 2px">Aucun entraînement assigné.</p>');
 }
