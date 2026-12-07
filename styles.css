@@ -204,3 +204,31 @@ button.lrow:active { background: var(--bg); }
 .segbtns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; background: var(--bg); padding: 4px; border-radius: 14px; }
 .segbtns button { height: 44px; border: 0; border-radius: 10px; background: none; font-weight: 600; color: var(--muted); }
 .segbtns button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: var(--shadow); }
+
+/* ---------- Circuit minuteur ---------- */
+.crows { display: flex; flex-direction: column; gap: 8px; }
+.crow { display: flex; align-items: center; gap: 8px; background: #fff; border-radius: 14px; padding: 8px 8px 8px 4px; box-shadow: var(--shadow); touch-action: pan-y; transition: transform .12s; }
+.crow.dragging { transition: none; z-index: 5; position: relative; box-shadow: 0 12px 30px rgba(9, 11, 24, .2); }
+.crow.is-rest { background: #f7f8fb; }
+.crow .handle { width: 36px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 18px; cursor: grab; touch-action: none; flex-shrink: 0; }
+.crow .cname { flex: 1; min-width: 0; height: 44px; border: 0; border-bottom: 1px solid var(--line); background: none; font-size: 16px; padding: 0 4px; color: var(--ink); }
+.crow .cname:focus { outline: none; border-bottom-color: var(--blue); }
+.crow .swatch { width: 38px; height: 38px; border-radius: 10px; border: 3px solid #fff; box-shadow: 0 0 0 1px var(--line); flex-shrink: 0; }
+.crow .mmss { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.crow .mmss input { width: 38px; height: 44px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: center; font: 600 17px Saira, sans-serif; color: var(--ink); padding: 0; }
+.crow .mmss input:focus { outline: none; border-bottom-color: var(--blue); }
+.crow .cdel { width: 32px; height: 44px; border: 0; background: none; color: var(--muted); font-size: 16px; flex-shrink: 0; }
+.runwrap.colored { background: var(--stepbg); color: var(--stepink); transition: background .3s; }
+.runwrap.colored .eyebrow, .runwrap.colored h1, .runwrap.colored .runtotal, .runwrap.colored .ringtxt > div, .runwrap.colored .runtarget, .runwrap.colored .runnext, .runwrap.colored p { color: var(--stepink) !important; }
+.runwrap.colored .small, .runwrap.colored .ringtxt .small, .runwrap.colored .runtarget span { color: var(--stepink) !important; opacity: .75; }
+.runwrap.colored .iconbtn { color: var(--stepink); border-color: color-mix(in srgb, var(--stepink) 35%, transparent); }
+.runwrap.colored .runbar { background: color-mix(in srgb, var(--stepink) 20%, transparent); }
+.runwrap.colored .runbar > div, .runwrap.colored .ringbig .fg { background: var(--stepink); stroke: var(--stepink); }
+.runwrap.colored .ringbig .bgc { stroke: color-mix(in srgb, var(--stepink) 20%, transparent); }
+.runwrap.colored .runact { background: none; }
+.runwrap.colored .btn { background: var(--stepink); color: var(--stepbg); }
+.runwrap.colored .btn.ghost { background: transparent; border-color: var(--stepink); color: var(--stepink); }
+.runwrap.colored .chip { background: color-mix(in srgb, var(--stepink) 15%, transparent) !important; color: var(--stepink) !important; }
+.runnext { color: var(--muted-dark); }
+.runnext strong { color: #fff; }
+.runwrap.colored .runnext strong { color: var(--stepink); }

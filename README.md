@@ -35,6 +35,9 @@ En **SQL Editor → New query**, pega `supabase/migration-002-notes-seances.sql`
 ### 1c. Entrenamientos (migración 003)
 En **SQL Editor → New query**, pega `supabase/migration-003-entrainements.sql` y pulsa **Run**. Activa los entrenamientos (series o circuitos), los planes por semanas y el registro de tiempos.
 
+### 1d. Circuitos minuteur (migración 004)
+En **SQL Editor → New query**, pega `supabase/migration-004-circuit-timer.sql` y pulsa **Run**. Añade el color por línea y las líneas de descanso.
+
 ### 2. Publicar (GitHub Pages)
 1. Sube estos archivos a un repositorio (p. ej. `FunctionACool/fbm-portal`).
 2. **Settings → Pages**: Source = *Deploy from a branch*, rama `main`, carpeta `/ (root)`.

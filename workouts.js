@@ -52,9 +52,18 @@ export function buildSteps(w, items) {
   if (w.format === 'circuit') {
     const R = Math.max(1, w.rounds || 1);
     for (let r = 1; r <= R; r++) {
+      const work = list.filter((x) => !x.is_rest);
       list.forEach((it, i) => {
-        steps.push({ type: 'work', item: it, round: r, rounds: R, pos: i + 1, count: list.length });
-        if (it.rest_sec && i < list.length - 1) steps.push({ type: 'rest', sec: it.rest_sec, next: list[i + 1] });
+        const nextWork = list.slice(i + 1).find((x) => !x.is_rest) || work[0];
+        if (it.is_rest) {
+          // ligne de repos (mode minuteur) ; on saute un repos final du dernier tour
+          if (it.duration_sec && !(r === R && !list.slice(i + 1).some((x) => !x.is_rest))) {
+            steps.push({ type: 'rest', sec: it.duration_sec, next: nextWork, label: it.name, color: it.color });
+          }
+          return;
+        }
+        steps.push({ type: 'work', item: it, round: r, rounds: R, pos: work.indexOf(it) + 1, count: work.length, color: it.color });
+        if (it.rest_sec && i < list.length - 1) steps.push({ type: 'rest', sec: it.rest_sec, next: nextWork });
       });
       if (r < R && w.round_rest_sec) steps.push({ type: 'rest', sec: w.round_rest_sec, next: list[0], roundRest: true });
     }
@@ -73,6 +82,7 @@ export function buildSteps(w, items) {
 
 // Résumé d'un exercice d'entraînement : « 3 × 12 · 20 kg · repos 60 s »
 export function itemSummary(it, format) {
+  if (it.is_rest) return fmtDur(it.duration_sec);
   const parts = [];
   const target = it.duration_sec ? fmtDur(it.duration_sec) : it.reps ? `${it.reps} rép.` : '';
   if (format !== 'circuit' && it.sets > 1) parts.push(`${it.sets} × ${target || '—'}`);
@@ -93,3 +103,11 @@ export function estimate(w, items) {
 }
 
 export const DAYS = ['Lu', 'Ma', 'Me', 'Je', 'Ve', 'Sa', 'Di'];
+
+// Palette des lignes de circuit, et couleur de texte lisible sur chacune
+export const PALETTE = ['#22c55e', '#ef4444', '#facc15', '#146afb', '#f97316', '#a855f7', '#06b6d4', '#e5e7eb'];
+export function inkOn(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return '#ffffff';
+  const n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#090b18' : '#ffffff';
+}

@@ -1,7 +1,7 @@
 // Panneau coach · Functional Body Method (mobile d'abord, français)
-import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612061838';
-import { fmtDur, fmtDelta, planStats, DAYS } from './workouts.js?v=202612061838';
-import { BOOKING_URL } from './config.js?v=202612061838';
+import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612061900';
+import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612061900';
+import { BOOKING_URL } from './config.js?v=202612061900';
 
 const el = document.getElementById('app');
 const dlg = document.getElementById('dlg');
@@ -398,7 +398,16 @@ el.addEventListener('input', (ev) => {
   const t = ev.target;
   if (t.id === 'q') { S.q = t.value; return render(); }
   if (t.dataset.wf && S.wedit) S.wedit[t.dataset.wf] = t.value;
-  if (t.dataset.if && S.wedit) { const [i, k] = t.dataset.if.split(':'); S.wedit.items[+i][k] = t.value; if (k === 'exercise_id') render(); }
+  if (t.dataset.if && S.wedit) {
+    const [i, k] = t.dataset.if.split(':'); S.wedit.items[+i][k] = t.value;
+    if (k === 'exercise_id' && S.wedit.format !== 'circuit') render();
+    if ((k === 'm' || k === 's') && t.value.length === 2 && k === 'm') t.nextElementSibling?.nextElementSibling?.focus();
+  }
+  if (S.wedit?.format === 'circuit' && (t.dataset.if || t.dataset.wf)) {
+    const e = S.wedit, R = Math.max(1, parseInt(e.rounds, 10) || 1), per = e.items.reduce((a, it) => a + rowSec(it), 0);
+    const lastRest = e.items.length && e.items[e.items.length - 1].is_rest ? rowSec(e.items[e.items.length - 1]) : 0;
+    const tot = el.querySelector('#c-total'); if (tot) tot.textContent = `Total ≈ ${fmtDur(per * R - lastRest + (R - 1) * parseDur(e.round_rest))}`;
+  }
 });
 
 el.addEventListener('click', async (ev) => {
@@ -412,8 +421,22 @@ el.addEventListener('click', async (ev) => {
     S.view = 'clients'; S.msg = ''; return render();
   }
   if (b.dataset.wlib) { S.wlib = b.dataset.wlib; S.msg = ''; return render(); }
+  if (b.dataset.wnew) { S.newFormat = b.dataset.wnew; S.fromClient = false; return openBuilder('new'); }
   if (b.dataset.wedit) { S.fromClient = S.view === 'client'; return openBuilder(b.dataset.wedit); }
-  if (b.dataset.wformat) { S.wedit.format = b.dataset.wformat; return render(); }
+  if (b.dataset.wformat) {
+    const e = S.wedit, to = b.dataset.wformat;
+    if (e.format === to) return;
+    e.items.forEach((it, i) => {
+      if (to === 'circuit') { const sec = parseDur(it.dur) || 40; it.m = pad2(Math.floor(sec / 60)); it.s = pad2(sec % 60); if (!it.color) it.color = PALETTE[i % PALETTE.length]; }
+      else { it.dur = it.is_rest ? '' : durTxt(rowSec(it)); }
+    });
+    if (to !== 'circuit') e.items = e.items.filter((it) => !it.is_rest);
+    if (!e.items.length) e.items.push(to === 'circuit' ? blankRow(false) : blankItem());
+    e.format = to; return render();
+  }
+  if (b.dataset.radd) { const e = S.wedit; e.items.push(blankRow(b.dataset.radd === 'rest', [...e.items].reverse().find((x) => !x.is_rest))); render(); el.querySelector('.crow:last-child .cname')?.focus(); return; }
+  if (b.dataset.color !== undefined) { const it = S.wedit.items[+b.dataset.color]; it.color = PALETTE[(PALETTE.indexOf(it.color) + 1) % PALETTE.length]; b.style.background = it.color; return; }
+  if (b.hasAttribute('data-wtest')) { S.testAfterSave = true; return el.querySelector('#f-workout').requestSubmit(); }
   if (b.hasAttribute('data-iadd')) { S.wedit.items.push(blankItem()); render(); const all = el.querySelectorAll('.wk-builder .item'); all[all.length - 1]?.scrollIntoView({ block: 'center' }); return; }
   if (b.dataset.idel !== undefined) { S.wedit.items.splice(+b.dataset.idel, 1); if (!S.wedit.items.length) S.wedit.items.push(blankItem()); return render(); }
   if (b.dataset.imove) { const [i, d] = b.dataset.imove.split(':').map(Number); const it = S.wedit.items; [it[i], it[i + d]] = [it[i + d], it[i]]; return render(); }
@@ -460,6 +483,44 @@ el.addEventListener('click', async (ev) => {
     return loadBase();
   }
 });
+
+el.addEventListener('focusout', (ev) => {
+  const t = ev.target;
+  if (t.dataset?.if && /:(m|s)$/.test(t.dataset.if) && S.wedit) {
+    const [i, k] = t.dataset.if.split(':'); let v = Math.min(k === 's' ? 59 : 99, parseInt(t.value, 10) || 0);
+    S.wedit.items[+i][k] = t.value = pad2(v);
+  }
+});
+
+// Glisser-déposer des lignes du circuit (poignée ☰), au doigt ou à la souris
+let drag = null;
+el.addEventListener('pointerdown', (ev) => {
+  const h = ev.target.closest('[data-drag]'); if (!h || !S.wedit) return;
+  ev.preventDefault();
+  const row = h.closest('.crow'), list = [...el.querySelectorAll('.crow')];
+  drag = { from: +h.dataset.drag, to: +h.dataset.drag, row, list, y0: ev.clientY, h: row.getBoundingClientRect().height + 8 };
+  h.setPointerCapture(ev.pointerId); row.classList.add('dragging');
+});
+el.addEventListener('pointermove', (ev) => {
+  if (!drag) return;
+  const dy = ev.clientY - drag.y0;
+  drag.row.style.transform = `translateY(${dy}px)`;
+  const to = Math.max(0, Math.min(drag.list.length - 1, drag.from + Math.round(dy / drag.h)));
+  drag.to = to;
+  drag.list.forEach((r, i) => {
+    if (r === drag.row) return;
+    const shift = (i > drag.from && i <= to) ? -drag.h : (i < drag.from && i >= to) ? drag.h : 0;
+    r.style.transform = shift ? `translateY(${shift}px)` : '';
+  });
+});
+function endDrag() {
+  if (!drag) return;
+  const { from, to } = drag; drag = null;
+  if (from !== to) { const it = S.wedit.items.splice(from, 1)[0]; S.wedit.items.splice(to, 0, it); }
+  render();
+}
+el.addEventListener('pointerup', endDrag);
+el.addEventListener('pointercancel', endDrag);
 
 el.addEventListener('change', async (ev) => {
   const id = ev.target.dataset.dose;
@@ -613,7 +674,13 @@ function parseDur(v) {
 }
 const durTxt = (sec) => !sec ? '' : sec % 60 === 0 && sec >= 60 ? `${sec / 60} min` : sec > 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : String(sec);
 let itemKey = 0;
-const blankItem = () => ({ _k: ++itemKey, exercise_id: '', name: '', sets: '3', reps: '10', dur: '', weight: '', rest: '60', notes: '' });
+const blankItem = () => ({ _k: ++itemKey, exercise_id: '', name: '', sets: '3', reps: '10', dur: '', weight: '', rest: '60', notes: '', color: '', is_rest: false, m: '00', s: '40' });
+const pad2 = (n) => String(n).padStart(2, '0');
+function blankRow(rest, prev) {
+  const used = prev ? PALETTE.indexOf(prev.color) : -1;
+  return { ...blankItem(), name: rest ? 'Repos' : '', is_rest: rest, color: rest ? '#ef4444' : PALETTE[(used + 1) % PALETTE.length] === '#ef4444' ? PALETTE[(used + 2) % PALETTE.length] : PALETTE[(used + 1) % PALETTE.length], m: '00', s: rest ? '15' : '40' };
+}
+const rowSec = (it) => (parseInt(it.m, 10) || 0) * 60 + (parseInt(it.s, 10) || 0);
 
 function libSeg() {
   return `<div class="segbtns" role="group" aria-label="Bibliothèque">
@@ -626,25 +693,26 @@ function viewWorkoutsLib() {
     const n = x.workout_items?.[0]?.count ?? 0;
     const used = S.allPlans.filter((p) => p.workout_id === x.id && p.active).length;
     return `<button class="lrow" data-wedit="${x.id}">
-      <span class="avatar" style="background:var(--blue)">${x.format === 'circuit' ? '↻' : '≡'}</span>
-      <span style="flex:1;min-width:0"><strong>${esc(x.title)}</strong><br><span class="small muted">${x.format === 'circuit' ? `Circuit · ${x.rounds} tour${x.rounds > 1 ? 's' : ''}` : 'Séries'} · ${n} exercice${n > 1 ? 's' : ''}${used ? ` · ${used} client${used > 1 ? 's' : ''}` : ''}</span></span><span aria-hidden="true">›</span></button>`;
+      <span class="avatar" style="background:${x.format === 'circuit' ? '#22c55e' : 'var(--navy)'}">${x.format === 'circuit' ? '⏱' : '≡'}</span>
+      <span style="flex:1;min-width:0"><strong>${esc(x.title)}</strong><br><span class="small muted">${x.format === 'circuit' ? `Circuit · ${x.rounds} round${x.rounds > 1 ? 's' : ''}` : 'Gym · séries'} · ${n} exercice${n > 1 ? 's' : ''}${used ? ` · ${used} client${used > 1 ? 's' : ''}` : ''}</span></span><span aria-hidden="true">›</span></button>`;
   }).join('');
   return header('Bibliothèque', `${S.workouts.length} entraînement${S.workouts.length > 1 ? 's' : ''} · ${S.exercises.length} exercice${S.exercises.length > 1 ? 's' : ''}`)
     + `<div class="section">${msgBox()}${libSeg()}
         ${S.wkMissing ? '<p class="msg err">Les entraînements ne sont pas encore activés : exécutez le fichier migration-003 dans Supabase.</p>' : ''}
-        <button class="btn" data-wedit="new">+ Nouvel entraînement</button>
+        <div class="row" style="gap:8px;flex-wrap:nowrap"><button class="btn" data-wnew="circuit" style="flex:1">+ Circuit</button><button class="btn ink" data-wnew="series" style="flex:1">+ Gym</button></div>
         <div class="card list-card">${rows || '<p class="muted" style="margin:0;padding:6px 2px">Aucun entraînement. Créez-en un : séries et répétitions, ou circuit en tours.</p>'}</div></div>`;
 }
 
 async function openBuilder(id) {
   if (id === 'new') {
-    S.wedit = { id: null, title: '', description: '', format: 'series', rounds: '3', round_rest: '60', items: [blankItem()] };
+    S.wedit = { id: null, title: '', description: '', format: S.newFormat || 'circuit', rounds: '3', round_rest: '', items: [] };
+    if (S.wedit.format === 'circuit') { const a = blankRow(false); S.wedit.items.push(a, blankRow(true), blankRow(false, a)); } else S.wedit.items.push(blankItem());
   } else {
     const x = S.workouts.find((w) => w.id === id);
     const { data } = await sb.from('workout_items').select('*').eq('workout_id', id).order('sort');
     S.wedit = {
       id, title: x.title, description: x.description, format: x.format, rounds: String(x.rounds), round_rest: durTxt(x.round_rest_sec),
-      items: (data || []).map((it) => ({ _k: ++itemKey, exercise_id: it.exercise_id || '', name: it.name, sets: String(it.sets), reps: it.reps, dur: durTxt(it.duration_sec), weight: it.weight, rest: durTxt(it.rest_sec), notes: it.notes })),
+      items: (data || []).map((it) => ({ _k: ++itemKey, exercise_id: it.exercise_id || '', name: it.name, sets: String(it.sets), reps: it.reps, dur: durTxt(it.duration_sec), weight: it.weight, rest: durTxt(it.rest_sec), notes: it.notes, color: it.color || '', is_rest: !!it.is_rest, m: pad2(Math.floor(it.duration_sec / 60)), s: pad2(it.duration_sec % 60) })),
     };
     if (!S.wedit.items.length) S.wedit.items.push(blankItem());
   }
@@ -653,7 +721,49 @@ async function openBuilder(id) {
 
 function viewBuilder() {
   const e = S.wedit; if (!e) { S.view = 'library'; return viewLibrary(); }
-  const circuit = e.format === 'circuit';
+  return e.format === 'circuit' ? viewCircuitBuilder(e) : viewGymBuilder(e);
+}
+
+function formatSeg(e) {
+  return `<div class="segbtns"><button type="button" data-wformat="circuit" aria-pressed="${e.format === 'circuit'}">Circuit · minuteur</button><button type="button" data-wformat="series" aria-pressed="${e.format !== 'circuit'}">Gym · séries</button></div>`;
+}
+
+function viewCircuitBuilder(e) {
+  const per = e.items.reduce((t, it) => t + rowSec(it), 0);
+  const R = Math.max(1, parseInt(e.rounds, 10) || 1);
+  const lastRest = e.items.length && e.items[e.items.length - 1].is_rest ? rowSec(e.items[e.items.length - 1]) : 0;
+  const total = per * R - lastRest + (R - 1) * parseDur(e.round_rest);
+  const rows = e.items.map((it, i) => `<div class="crow ${it.is_rest ? 'is-rest' : ''}" data-row="${i}">
+      <span class="handle" data-drag="${i}" aria-label="Déplacer" role="button" tabindex="0">☰</span>
+      <label for="cn-${it._k}" style="position:absolute;left:-9999px">Nom</label>
+      <input class="cname" id="cn-${it._k}" data-if="${i}:name" value="${esc(it.name)}" placeholder="${it.is_rest ? 'Repos' : 'Nom de l’exercice'}">
+      <button type="button" class="swatch" data-color="${i}" style="background:${it.color || '#e5e7eb'}" aria-label="Changer la couleur"></button>
+      <span class="mmss"><input data-if="${i}:m" inputmode="numeric" maxlength="2" value="${esc(it.m)}" aria-label="Minutes"><span>:</span><input data-if="${i}:s" inputmode="numeric" maxlength="2" value="${esc(it.s)}" aria-label="Secondes"></span>
+      <button type="button" class="cdel" data-idel="${i}" aria-label="Supprimer la ligne">✕</button></div>`).join('');
+  const opts = (sel) => `<option value="">Sans vidéo</option>` + S.exercises.filter((x) => x.video_path).map((x) => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.name_fr)}</option>`).join('');
+  const vids = S.exercises.some((x) => x.video_path) ? e.items.map((it, i) => it.is_rest ? '' : `<div class="row" style="flex-wrap:nowrap;gap:8px"><span class="small" style="flex:1;min-width:0">${esc(it.name || '—')}</span>
+      <select class="input" data-if="${i}:exercise_id" aria-label="Vidéo pour ${esc(it.name || 'cet exercice')}" style="height:40px;width:55%;font-size:14px">${opts(it.exercise_id)}</select></div>`).join('') : '';
+  return header(e.id ? 'Modifier le circuit' : 'Nouveau circuit', 'Bibliothèque', true)
+    + `<form id="f-workout" class="section wk-builder" style="gap:12px;padding-bottom:30px">${msgBox()}
+      ${formatSeg(e)}
+      <div class="card stack" style="gap:10px">
+        <div class="row" style="flex-wrap:nowrap;gap:10px;align-items:flex-end">
+          <div class="field" style="flex:1"><label for="w-title">Nom du circuit</label><input class="input" id="w-title" data-wf="title" required value="${esc(e.title)}" placeholder="HIIT 20 min"></div>
+          <div class="field" style="width:84px"><label for="w-rounds">Rounds</label><input class="input" id="w-rounds" data-wf="rounds" inputmode="numeric" value="${esc(e.rounds)}" style="text-align:center"></div></div>
+        <div class="field"><label for="w-desc" class="small muted">Description (facultatif, visible par le client)</label><textarea class="input" id="w-desc" data-wf="description" style="min-height:60px" placeholder="Échauffement, matériel…">${esc(e.description)}</textarea></div>
+      </div>
+      <div class="row" style="padding:4px 2px 0"><strong style="font:600 13px Saira,sans-serif;letter-spacing:.14em;text-transform:uppercase">Actions</strong><span class="small muted" id="c-total">Total ≈ ${fmtDur(total)}</span></div>
+      <div class="crows" id="crows">${rows}</div>
+      <div class="row" style="gap:8px;flex-wrap:nowrap"><button type="button" class="btn outline small" data-radd="work" style="flex:1">+ Exercice</button><button type="button" class="btn outline small" data-radd="rest" style="flex:1">+ Repos</button></div>
+      <div class="field"><label for="w-rr" class="small muted">Repos entre les rounds (facultatif)</label><input class="input" id="w-rr" data-wf="round_rest" value="${esc(e.round_rest)}" placeholder="ex. 1:00" style="height:44px"></div>
+      ${vids ? `<details class="card"><summary style="cursor:pointer;font-weight:600">Vidéos (facultatif)</summary><div class="stack" style="gap:8px;margin-top:10px">${vids}</div></details>` : ''}
+      <div class="row" style="gap:8px;flex-wrap:nowrap"><button type="submit" class="btn" style="flex:2">Enregistrer</button><button type="button" class="btn ink" data-wtest style="flex:1">▶ Tester</button></div>
+      ${e.id ? `<div class="row" style="gap:8px"><button type="button" class="btn outline small" data-wdup style="flex:1">Dupliquer</button><button type="button" class="btn danger small" data-wdel style="flex:1">Supprimer</button></div>` : ''}
+    </form>`;
+}
+
+function viewGymBuilder(e) {
+  const circuit = false;
   const opts = (sel) => `<option value="">— Nom libre —</option>` + S.exercises.map((x) => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.name_fr)}${x.video_path ? ' ▶' : ''}</option>`).join('');
   const items = e.items.map((it, i) => `<div class="item">
       <div class="row" style="flex-wrap:nowrap"><strong style="font:700 18px Saira,sans-serif;color:var(--blue)">${two(i + 1)}</strong>
@@ -673,14 +783,12 @@ function viewBuilder() {
       </div>
       <div class="field"><label class="small muted" for="io-${it._k}">Consigne (facultatif)</label><input class="input" id="io-${it._k}" data-if="${i}:notes" value="${esc(it.notes)}" placeholder="Dos neutre, descendre lentement" style="height:48px"></div>
     </div>`).join('');
-  return header(e.id ? 'Modifier l’entraînement' : 'Nouvel entraînement', 'Bibliothèque', true)
-    + `<form id="f-workout" class="section wk-builder" style="gap:14px;padding-bottom:30px">${msgBox()}
+  return header(e.id ? 'Modifier l’entraînement' : 'Nouvel entraînement gym', 'Bibliothèque', true)
+    + `<form id="f-workout" class="section wk-builder" style="gap:14px;padding-bottom:30px">${msgBox()}${formatSeg(e)}
       <div class="card stack">
         <div class="field"><label for="w-title">Titre</label><input class="input" id="w-title" data-wf="title" required value="${esc(e.title)}" placeholder="Renforcement postural A"></div>
         <div class="field"><label for="w-desc">Description (visible par le client)</label><textarea class="input" id="w-desc" data-wf="description" placeholder="Objectif, échauffement, matériel…">${esc(e.description)}</textarea></div>
-        <strong style="font-size:14px">Format</strong>
-        <div class="segbtns"><button type="button" data-wformat="series" aria-pressed="${!circuit}">Séries</button><button type="button" data-wformat="circuit" aria-pressed="${circuit}">Circuit (tours)</button></div>
-        <p class="small muted" style="margin:0">${circuit ? 'Le client enchaîne tous les exercices, puis recommence pour chaque tour.' : 'Le client fait toutes les séries d’un exercice avant de passer au suivant.'}</p>
+        <p class="small muted" style="margin:0">Le client fait toutes les séries d’un exercice avant de passer au suivant.</p>
         ${circuit ? `<div class="grid2s"><div class="field"><label for="w-rounds">Nombre de tours</label><input class="input" id="w-rounds" data-wf="rounds" inputmode="numeric" value="${esc(e.rounds)}"></div>
           <div class="field"><label for="w-rr">Repos entre les tours</label><input class="input" id="w-rr" data-wf="round_rest" value="${esc(e.round_rest)}" placeholder="90 s, 2 min"></div></div>` : ''}
       </div>
@@ -688,7 +796,7 @@ function viewBuilder() {
       ${items}
       <button type="button" class="btn outline" data-iadd>+ Ajouter un exercice</button>
       ${S.exercises.length ? '' : '<p class="small muted" style="margin:0">Astuce : créez vos exercices avec vidéo dans Bibliothèque → Exercices pour les retrouver ici.</p>'}
-      <button type="submit" class="btn">Enregistrer l’entraînement</button>
+      <div class="row" style="gap:8px;flex-wrap:nowrap"><button type="submit" class="btn" style="flex:2">Enregistrer</button><button type="button" class="btn ink" data-wtest style="flex:1">▶ Tester</button></div>
       ${e.id ? `<div class="row" style="gap:8px"><button type="button" class="btn outline small" data-wdup style="flex:1">Dupliquer</button><button type="button" class="btn danger small" data-wdel style="flex:1">Supprimer</button></div>` : ''}
     </form>`;
 }
@@ -696,7 +804,8 @@ function viewBuilder() {
 async function saveBuilder() {
   const e = S.wedit;
   if (!e.title.trim()) return flash('Donnez un titre à l’entraînement.', true);
-  const items = e.items.filter((it) => it.exercise_id || it.name.trim());
+  const circuit = e.format === 'circuit';
+  const items = e.items.filter((it) => circuit ? (it.is_rest ? rowSec(it) > 0 : (it.name.trim() || it.exercise_id)) : (it.exercise_id || it.name.trim()));
   if (!items.length) return flash('Ajoutez au moins un exercice.', true);
   const row = {
     title: e.title.trim(), description: e.description.trim(), format: e.format,
@@ -710,11 +819,14 @@ async function saveBuilder() {
   const ex = Object.fromEntries(S.exercises.map((x) => [x.id, x]));
   const { error: e2 } = await sb.from('workout_items').insert(items.map((it, i) => ({
     workout_id: id, sort: i, exercise_id: it.exercise_id || null,
-    name: it.exercise_id ? (ex[it.exercise_id]?.name_fr || it.name) : it.name.trim(),
-    sets: Math.min(50, Math.max(1, parseInt(it.sets, 10) || 1)), reps: String(it.reps || '').trim(),
-    duration_sec: parseDur(it.dur), weight: String(it.weight || '').trim(), rest_sec: parseDur(it.rest), notes: String(it.notes || '').trim(),
+    name: circuit ? (it.name.trim() || (it.is_rest ? 'Repos' : ex[it.exercise_id]?.name_fr || '')) : it.exercise_id ? (ex[it.exercise_id]?.name_fr || it.name) : it.name.trim(),
+    sets: circuit ? 1 : Math.min(50, Math.max(1, parseInt(it.sets, 10) || 1)), reps: circuit ? '' : String(it.reps || '').trim(),
+    duration_sec: circuit ? rowSec(it) : parseDur(it.dur), weight: circuit ? '' : String(it.weight || '').trim(),
+    rest_sec: circuit ? 0 : parseDur(it.rest), notes: circuit ? '' : String(it.notes || '').trim(),
+    color: circuit ? (it.color || '') : '', is_rest: circuit ? !!it.is_rest : false,
   })));
   if (e2) return flash(`Erreur : ${e2.message}`, true);
+  if (S.testAfterSave) { S.testAfterSave = false; S.wedit.id = id; location.href = `index.html?preview=${id}`; return; }
   S.wedit = null; S.view = 'library'; S.wlib = 'workouts';
   S.msg = 'Entraînement enregistré. Assignez-le à un client depuis son profil → Entraîn.'; S.err = false;
   return loadBase();

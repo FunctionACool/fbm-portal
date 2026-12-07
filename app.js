@@ -1,8 +1,8 @@
 // Portail client · Functional Body Method
-import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612061838';
-import { BOOKING_URL } from './config.js?v=202612061838';
-import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate } from './workouts.js?v=202612061838';
-import { startPsy } from './psy.js?v=202612061838';
+import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612061900';
+import { BOOKING_URL } from './config.js?v=202612061900';
+import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612061900';
+import { startPsy } from './psy.js?v=202612061900';
 
 // Fond de l'écran de connexion : « Flux » animé par défaut.
 // Aperçus possibles : ?fond=psy, ?fond=iris, ?fond=photo.
@@ -370,6 +370,8 @@ async function loadAll() {
   }
   S.loadError = null;
   // Le coach arrive directement sur son panneau (?client=1 pour voir le portail client).
+  const PREVIEW = new URLSearchParams(location.search).get('preview');
+  if (prof.is_coach && PREVIEW) { S.profile = prof; return startPreview(PREVIEW); }
   if (prof.is_coach && !new URLSearchParams(location.search).has('client')) { location.replace('coach.html'); return; }
   S.profile = prof;
   if (!localStorage.getItem('fbm-lang') && prof.lang) S.lang = prof.lang;
@@ -387,7 +389,7 @@ async function loadAll() {
     sb.from('sessions').select('*').eq('client_id', uid).order('session_date', { ascending: false }),
     sb.from('logs').select('assignment_id, done_on, pain').eq('client_id', uid).gte('done_on', daysAgo(29)),
   ]);
-  S.cws = cwr.data || []; S.wsessions = wsr.data || [];
+  if (!S.preview) { S.cws = cwr.data || []; S.wsessions = wsr.data || []; }
   S.notes = n.data || []; S.sessions = se.data || []; S.logs30 = l30.data || [];
   render();
 }
@@ -589,7 +591,7 @@ function viewWorkout(cwId) {
   const wk = cw.workouts, items = [...(wk.workout_items || [])].sort((a, b) => a.sort - b.sort);
   const st = planStats(cw, S.wsessions);
   const hist = sessionsOf(cw);
-  const rows = items.map((it, i) => `<div class="lrow" style="cursor:default"><span class="num" style="font:700 18px Saira,sans-serif;color:var(--blue);width:26px">${two(i + 1)}</span>
+  const rows = items.map((it, i) => `<div class="lrow" style="cursor:default">${wk.format === 'circuit' && it.color ? `<span class="dot" style="background:${it.color};width:14px;height:14px"></span>` : `<span class="num" style="font:700 18px Saira,sans-serif;color:var(--blue);width:26px">${two(i + 1)}</span>`}
       <span style="flex:1;min-width:0"><strong>${esc(itName(it))}</strong><br><span class="small muted">${esc(itemSummary(it, wk.format))}</span>
       ${it.notes ? `<br><span class="small" style="color:var(--ink)">${esc(it.notes)}</span>` : ''}</span></div>`).join('');
   const histRows = hist.map((h, i) => {
@@ -680,13 +682,15 @@ function viewRun() {
       <button class="iconbtn" data-pause aria-label="${RUN.pausedAt ? w('resume') : w('pause')}">${RUN.pausedAt ? '▶' : 'Ⅱ'}</button></div>
     <div class="runbar"><div style="width:${Math.round((RUN.idx / STEPS.length) * 100)}%"></div></div>`;
   const rem = stepRemaining(st);
+  const bg = wk.format === 'circuit' ? (st.color || (st.type === 'rest' ? '' : '')) : '';
+  const wrapAttr = bg ? `class="runwrap colored" style="--stepbg:${bg};--stepink:${inkOn(bg)}"` : 'class="runwrap dark"';
   const ring = (label) => `<div class="ringbig"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="90" class="bgc"/><circle id="run-ring" cx="100" cy="100" r="90" class="fg" stroke-dasharray="565.5" stroke-dashoffset="${565.5 * (1 - Math.max(0, rem) / ((st.type === 'rest' ? st.sec : st.item.duration_sec) + RUN.bonus / 1000))}"/></svg>
       <div class="ringtxt"><div id="run-count">${fmtDur(Math.ceil(Math.max(0, rem)), true)}</div><div class="small" style="color:var(--muted-dark)">${label}</div></div></div>`;
   if (st.type === 'rest') {
-    return `<div class="runwrap dark">${top}
+    return `<div ${wrapAttr}>${top}
       <div class="stack" style="align-items:center;gap:18px;padding:28px 22px;flex:1;justify-content:center">
-        <p class="eyebrow">${st.roundRest ? w('roundRest') : w('rest')}</p>${ring(RUN.pausedAt ? w('paused') : '')}
-        <p style="margin:0;color:var(--muted-dark)">${w('next')} : <strong style="color:#fff">${esc(itName(st.next))}</strong></p></div>
+        <p class="eyebrow">${st.roundRest ? w('roundRest') : esc(st.label || w('rest'))}</p>${ring(RUN.pausedAt ? w('paused') : '')}
+        <p class="runnext" style="margin:0">${w('next')} : <strong>${esc(itName(st.next))}</strong></p></div>
       <div class="runact"><button class="btn ghost" data-bonus style="flex:1">${w('plus15')}</button><button class="btn" data-next style="flex:2">${w('skip')}</button></div></div>`;
   }
   const it = st.item;
@@ -696,7 +700,7 @@ function viewRun() {
   const label = wk.format === 'circuit' ? w('round', st.round, st.rounds) : w('set', st.set, st.sets);
   const target = it.duration_sec ? '' : `<div class="runtarget">${esc(it.reps || '—')} <span>${w('reps')}</span></div>`;
   const nxt = STEPS.slice(RUN.idx + 1).find((x) => x.type === 'work');
-  return `<div class="runwrap dark">${top}
+  return `<div ${wrapAttr}>${top}
     ${url ? `<div class="runvideo"><video src="${esc(url)}" autoplay muted loop playsinline></video></div>` : ''}
     <div class="stack" style="gap:12px;padding:22px;flex:1;${url ? '' : 'justify-content:center'}">
       <p class="eyebrow">${label} · ${two(st.pos)}/${two(st.count)}</p>
@@ -714,6 +718,14 @@ const DONE = { effort: null, pain: null };
 function viewDone() {
   const cw = RUN && cwById(RUN.cwId);
   if (!cw) { location.hash = ''; return viewHome(); }
+  if (S.preview) {
+    return `<div class="hero dark stack" style="gap:12px;align-items:flex-start;min-height:100vh;justify-content:center">
+      <p class="eyebrow">Aperçu terminé · non enregistré</p><h1 style="font-size:28px">${esc(cw.workouts.title)}</h1>
+      <div class="runtotal" style="font-size:54px">${fmtDur(RUN.duration, true)}</div>
+      <p style="margin:0;color:var(--muted-dark)">C’est ce que verra votre client. Son temps sera enregistré automatiquement.</p>
+      <button class="btn" data-preview-close style="align-self:stretch;margin-top:12px">Retour au panneau</button>
+      <button class="btn ghost small" data-preview-again style="align-self:stretch">Recommencer</button></div>`;
+  }
   const wk = cw.workouts, items = [...(wk.workout_items || [])].sort((a, b) => a.sort - b.sort);
   const prev = sessionsOf(cw)[0];
   const d = prev ? RUN.duration - prev.duration_sec : null;
@@ -780,9 +792,24 @@ function workoutClick(b) {
   }
   if (b.hasAttribute('data-quit')) {
     if (!confirm(w('quitQ'))) return true;
-    const id = RUN?.cwId; RUN = null; saveRun(); location.hash = id ? `wk/${id}` : ''; return true;
+    const id = RUN?.cwId; RUN = null; saveRun();
+    if (S.preview) { location.href = 'coach.html'; return true; }
+    location.hash = id ? `wk/${id}` : ''; return true;
   }
+  if (b.hasAttribute('data-preview-close')) { RUN = null; saveRun(); location.href = 'coach.html'; return true; }
+  if (b.hasAttribute('data-preview-again')) { startRun('preview'); return true; }
   if (b.dataset.effort !== undefined) { DONE.effort = +b.dataset.effort; render(); return true; }
   if (b.dataset.pain !== undefined && location.hash === '#wkdone') { DONE.pain = +b.dataset.pain; render(); return true; }
   return false;
+}
+
+// ---------- Aperçu pour le coach (?preview=<id>) : rien n'est enregistré ----------
+async function startPreview(id) {
+  const { data, error } = await sb.from('workouts').select('*, workout_items(*, exercises(name_fr, name_en, video_path))').eq('id', id).maybeSingle();
+  if (error || !data) { S.loadError = error?.message || 'Entraînement introuvable.'; S.profile = null; return render(); }
+  S.preview = true;
+  S.cws = [{ id: 'preview', workout_id: id, start_date: localDate(), weeks: 1, days: [], workouts: data }];
+  S.wsessions = [];
+  if (!(RUN && RUN.cwId === 'preview' && location.hash === '#run')) startRun('preview');
+  else render();
 }
