@@ -1,8 +1,8 @@
 // Portail client · Functional Body Method
-import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612061923';
-import { BOOKING_URL } from './config.js?v=202612061923';
-import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612061923';
-import { startPsy } from './psy.js?v=202612061923';
+import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612062235';
+import { BOOKING_URL } from './config.js?v=202612062235';
+import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612062235';
+import { startPsy } from './psy.js?v=202612062235';
 
 // Fond de l'écran de connexion : « Flux » animé par défaut.
 // Aperçus possibles : ?fond=psy, ?fond=iris, ?fond=photo.
@@ -305,7 +305,8 @@ function tabProgress() {
 
 function viewHome() {
   const body = { exos: tabExos, notes: tabNotes, sessions: tabSessions, progress: tabProgress }[S.tab] || tabExos;
-  return `<div class="with-tabbar">${body()}</div>${tabBar()}`;
+  const coachBar = S.profile?.is_coach ? `<a class="coachbar" href="coach.html">Vue client · <strong>Retour au panneau coach</strong></a>` : '';
+  return `${coachBar}<div class="with-tabbar">${body()}</div>${tabBar()}`;
 }
 
 function viewExo(id) {
@@ -350,6 +351,10 @@ function render() {
   else if (!S.profile.consent_at) el.innerHTML = viewConsent();
   else {
     const h = location.hash;
+    // Aperçu du coach : on ne montre jamais l'interface client ; on revient au panneau.
+    if (S.preview && !((h === '#run' && RUN) || (h === '#wkdone' && RUN?.duration !== undefined))) {
+      RUN = null; saveRun(); location.replace('coach.html'); return;
+    }
     const m = h.match(/^#exo\/([0-9a-f-]{36})$/);
     const wkm = h.match(/^#wk\/([\w-]+)$/);
     if (h === '#run' && RUN) { el.innerHTML = viewRun(); ensureTick(); return; }
@@ -618,7 +623,9 @@ var RUN = null;            // { cwId, startedAt, idx, pausedMs, pausedAt, stepSt
 var STEPS = [];
 var tick = null, audio = null, wakeLock = null;
 try { RUN = JSON.parse(localStorage.getItem('fbm-run') || 'null'); } catch (_) { RUN = null; }
+if (RUN?.cwId === 'preview' && !new URLSearchParams(location.search).get('preview')) { RUN = null; try { localStorage.removeItem('fbm-run'); } catch (_) {} }
 const saveRun = () => { try { RUN ? localStorage.setItem('fbm-run', JSON.stringify(RUN)) : localStorage.removeItem('fbm-run'); } catch (_) {} };
+if (RUN && Date.now() - RUN.startedAt > 6 * 3600e3 && RUN.duration === undefined) { RUN = null; try { localStorage.removeItem('fbm-run'); } catch (_) {} }
 function activeMs() { if (!RUN) return 0; const now = RUN.pausedAt || Date.now(); return now - RUN.startedAt - RUN.pausedMs; }
 const activeSec = () => Math.max(0, Math.floor(activeMs() / 1000));
 function stepsFor(cw) { const wk = cw.workouts; return buildSteps(wk, wk.workout_items || []); }
@@ -831,6 +838,5 @@ async function startPreview(id) {
   S.preview = true;
   S.cws = [{ id: 'preview', workout_id: id, start_date: localDate(), weeks: 1, days: [], workouts: data }];
   S.wsessions = [];
-  if (!(RUN && RUN.cwId === 'preview' && location.hash === '#run')) startRun('preview');
-  else render();
+  startRun('preview');
 }

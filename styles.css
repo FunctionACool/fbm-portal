@@ -236,3 +236,5 @@ button.lrow:active { background: var(--bg); }
 .runwrap.colored .runintro { color: var(--stepink); }
 @keyframes introPop { 0% { transform: scale(1.25); opacity: .4; } 25% { transform: scale(1); opacity: 1; } 100% { transform: scale(.92); opacity: .9; } }
 @media (prefers-reduced-motion: reduce) { .runintro { animation: none; } }
+.coachbar { display: block; text-align: center; padding: calc(env(safe-area-inset-top) + 10px) 16px 10px; background: var(--blue); color: #fff; font-size: 14px; text-decoration: none; }
+.coachbar:hover { color: #fff; }
