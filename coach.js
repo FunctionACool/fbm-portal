@@ -1,7 +1,7 @@
 // Panneau coach · Functional Body Method (mobile d'abord, français)
-import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612061900';
-import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612061900';
-import { BOOKING_URL } from './config.js?v=202612061900';
+import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612061914';
+import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612061914';
+import { BOOKING_URL } from './config.js?v=202612061914';
 
 const el = document.getElementById('app');
 const dlg = document.getElementById('dlg');

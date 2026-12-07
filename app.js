@@ -1,8 +1,8 @@
 // Portail client · Functional Body Method
-import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612061900';
-import { BOOKING_URL } from './config.js?v=202612061900';
-import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612061900';
-import { startPsy } from './psy.js?v=202612061900';
+import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612061914';
+import { BOOKING_URL } from './config.js?v=202612061914';
+import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612061914';
+import { startPsy } from './psy.js?v=202612061914';
 
 // Fond de l'écran de connexion : « Flux » animé par défaut.
 // Aperçus possibles : ?fond=psy, ?fond=iris, ?fond=photo.
@@ -620,25 +620,31 @@ var tick = null, audio = null, wakeLock = null;
 try { RUN = JSON.parse(localStorage.getItem('fbm-run') || 'null'); } catch (_) { RUN = null; }
 const saveRun = () => { try { RUN ? localStorage.setItem('fbm-run', JSON.stringify(RUN)) : localStorage.removeItem('fbm-run'); } catch (_) {} };
 function activeMs() { if (!RUN) return 0; const now = RUN.pausedAt || Date.now(); return now - RUN.startedAt - RUN.pausedMs; }
-const activeSec = () => Math.floor(activeMs() / 1000);
+const activeSec = () => Math.max(0, Math.floor(activeMs() / 1000));
 function stepsFor(cw) { const wk = cw.workouts; return buildSteps(wk, wk.workout_items || []); }
 
-function beep(f = 880, ms = 160) {
+// Son « départ de course » : pi… pi… pi… PIII !
+function tone(f, ms, vol = 0.22) {
   try {
     audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-    const o = audio.createOscillator(), g = audio.createGain();
-    o.frequency.value = f; o.connect(g); g.connect(audio.destination);
-    g.gain.setValueAtTime(0.25, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + ms / 1000);
-    o.start(); o.stop(audio.currentTime + ms / 1000);
+    if (audio.state === 'suspended') audio.resume();
+    const t0 = audio.currentTime, o = audio.createOscillator(), o2 = audio.createOscillator(), g = audio.createGain();
+    o.type = 'square'; o2.type = 'triangle'; o.frequency.value = f; o2.frequency.value = f * 2;
+    o.connect(g); o2.connect(g); g.connect(audio.destination);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01);
+    g.gain.setValueAtTime(vol, t0 + ms / 1000 * 0.75); g.gain.exponentialRampToValueAtTime(0.0001, t0 + ms / 1000);
+    o.start(t0); o2.start(t0); o.stop(t0 + ms / 1000 + 0.02); o2.stop(t0 + ms / 1000 + 0.02);
   } catch (_) {}
-  try { navigator.vibrate && navigator.vibrate(200); } catch (_) {}
 }
+const beepCount = () => { tone(440, 220); try { navigator.vibrate && navigator.vibrate(80); } catch (_) {} };
+const beepGo = () => { tone(880, 700, 0.26); try { navigator.vibrate && navigator.vibrate([60, 40, 260]); } catch (_) {} };
+function beep(f = 880) { if (f >= 800) beepGo(); else beepCount(); }
 async function keepAwake() { try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch (_) {} }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && RUN && location.hash === '#run') keepAwake(); });
 
 function startRun(cwId) {
-  RUN = { cwId, startedAt: Date.now(), idx: 0, pausedMs: 0, pausedAt: null, stepStart: 0, bonus: 0 };
-  saveRun(); beep(660, 80); keepAwake();
+  RUN = { cwId, startedAt: Date.now() + 3000, idx: 0, pausedMs: 0, pausedAt: null, stepStart: 0, bonus: 0, intro: true };
+  saveRun(); tone(440, 1); keepAwake();
   location.hash = 'run';
 }
 function stepRemaining(st) {
@@ -648,7 +654,7 @@ function stepRemaining(st) {
 }
 function advance() {
   RUN.idx++; RUN.stepStart = activeMs(); RUN.bonus = 0;
-  if (RUN.idx >= STEPS.length) { RUN.finishedAt = Date.now(); RUN.duration = activeSec(); saveRun(); beep(990, 300); location.hash = 'wkdone'; return; }
+  if (RUN.idx >= STEPS.length) { RUN.finishedAt = Date.now(); RUN.duration = activeSec(); saveRun(); beepGo(); location.hash = 'wkdone'; return; }
   saveRun(); render();
 }
 function ensureTick() {
@@ -656,16 +662,22 @@ function ensureTick() {
   tick = setInterval(() => {
     if (!RUN || location.hash !== '#run') { clearInterval(tick); tick = null; return; }
     const tot = document.getElementById('run-total'); if (tot) tot.textContent = fmtDur(activeSec(), true);
+    if (RUN.intro) {
+      const left = Math.ceil(-activeMs() / 1000);
+      const n = document.getElementById('run-intro');
+      if (left > 0) { if (RUN._lastIntro !== left) { RUN._lastIntro = left; beepCount(); if (n) n.textContent = left; } return; }
+      RUN.intro = false; saveRun(); beepGo(); render(); return;
+    }
     const st = STEPS[RUN.idx]; if (!st || RUN.pausedAt) return;
     const rem = stepRemaining(st);
     if (rem === null) return;
     const c = document.getElementById('run-count'); if (c) c.textContent = fmtDur(Math.ceil(Math.max(0, rem)), true);
     const total = (st.type === 'rest' ? st.sec : st.item.duration_sec) + RUN.bonus / 1000;
     const ring = document.getElementById('run-ring'); if (ring) ring.style.strokeDashoffset = String(565.5 * (1 - Math.max(0, rem) / total));
-    if (rem <= 3.05 && rem > 2.8 && !st._b3) { st._b3 = 1; beep(520, 90); }
-    if (rem <= 2.05 && rem > 1.8 && !st._b2) { st._b2 = 1; beep(520, 90); }
-    if (rem <= 1.05 && rem > 0.8 && !st._b1) { st._b1 = 1; beep(520, 90); }
-    if (rem <= 0) { beep(st.type === 'rest' ? 880 : 990, 250); advance(); }
+    if (rem <= 3.05 && rem > 2.8 && !st._b3) { st._b3 = 1; beepCount(); }
+    if (rem <= 2.05 && rem > 1.8 && !st._b2) { st._b2 = 1; beepCount(); }
+    if (rem <= 1.05 && rem > 0.8 && !st._b1) { st._b1 = 1; beepCount(); }
+    if (rem <= 0) { beepGo(); advance(); }
   }, 200);
 }
 
@@ -676,6 +688,15 @@ function viewRun() {
   const st = STEPS[RUN.idx];
   if (!st) { location.hash = 'wkdone'; return ''; }
   const wk = cw.workouts;
+  if (RUN.intro) {
+    const first = STEPS.find((x) => x.type === 'work');
+    const c = first?.color;
+    return `<div class="${c ? 'runwrap colored' : 'runwrap dark'}" ${c ? `style="--stepbg:${c};--stepink:${inkOn(c)}"` : ''}>
+      <div class="stack" style="flex:1;align-items:center;justify-content:center;gap:10px">
+        <p class="eyebrow">${esc(wk.title)}</p>
+        <div id="run-intro" class="runintro">${Math.max(1, Math.ceil(-activeMs() / 1000))}</div>
+        <p class="runnext" style="margin:0">${w('next')} : <strong>${esc(first ? itName(first.item) : '')}</strong></p></div></div>`;
+  }
   const top = `<div class="runtop"><button class="iconbtn" data-quit aria-label="${w('quit')}">✕</button>
       <div style="text-align:center"><div class="small" style="color:var(--muted-dark)">${w('step', RUN.idx + 1, STEPS.length)}</div>
       <div id="run-total" class="runtotal">${fmtDur(activeSec(), true)}</div></div>

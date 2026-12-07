@@ -232,3 +232,7 @@ button.lrow:active { background: var(--bg); }
 .runnext { color: var(--muted-dark); }
 .runnext strong { color: #fff; }
 .runwrap.colored .runnext strong { color: var(--stepink); }
+.runintro { font: 800 160px/1 Saira, sans-serif; color: #fff; animation: introPop 1s ease-out infinite; }
+.runwrap.colored .runintro { color: var(--stepink); }
+@keyframes introPop { 0% { transform: scale(1.25); opacity: .4; } 25% { transform: scale(1); opacity: 1; } 100% { transform: scale(.92); opacity: .9; } }
+@media (prefers-reduced-motion: reduce) { .runintro { animation: none; } }
