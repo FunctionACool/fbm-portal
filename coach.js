@@ -1,7 +1,7 @@
 // Panneau coach · Functional Body Method (mobile d'abord, français)
-import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612062235';
-import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612062235';
-import { BOOKING_URL } from './config.js?v=202612062235';
+import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612071212';
+import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612071212';
+import { BOOKING_URL } from './config.js?v=202612071212';
 
 const el = document.getElementById('app');
 const dlg = document.getElementById('dlg');
@@ -51,6 +51,7 @@ async function loadBase() {
     sb.from('client_workouts').select('id, client_id, workout_id, active'),
     sb.from('workout_sessions').select('id', { count: 'exact', head: true }).gte('finished_at', since7),
   ]);
+  S.needMig5 = (wk.data || []).length > 0 && !('client_id' in wk.data[0]);
   S.workouts = (wk.data || []).filter((x) => !x.client_id); S.allPlans = pl.data || []; S.weekWk = ws.count || 0;
   S.wkMissing = !!wk.error;
   const [c, i, e, r, a] = await Promise.all([
@@ -151,6 +152,10 @@ function installCard() {
     ${!isIOS && installEvt ? '<button class="btn small" id="b-install" style="align-self:flex-start">Installer</button>' : ''}</div></div>`;
 }
 
+function migBanner() {
+  return S.needMig5 ? '<p class="msg err">Action requise : exécutez le SQL « migration-005 » dans Supabase pour que les entraînements de chaque client restent séparés.</p>' : '';
+}
+
 function viewDash() {
   const today = new Intl.DateTimeFormat('fr-CA', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
   const adh = S.clients.map((c) => clientStats(c.id).adherence).filter((x) => x !== null);
@@ -165,7 +170,7 @@ function viewDash() {
         <span style="flex:1;min-width:0"><strong>${esc(a.invite.full_name || a.invite.email)}</strong><br><span class="small muted">${a.text}</span></span>
         <button class="btn outline small" data-resend="${esc(a.invite.email)}">Envoyer</button></div>`).join('');
   return header('Bonjour Andrés', today)
-    + `<div class="section">${msgBox()}<div class="stats">
+    + `<div class="section">${migBanner()}${msgBox()}<div class="stats">
         ${tile(S.clients.length, 'Clients')}${tile(avgAdh, 'Assiduité moyenne (7 j)')}
         ${tile(week, 'Exercices faits (7 j)')}${tile(S.weekWk, 'Entraînements faits (7 j)')}</div></div>
       <div class="section"><p class="eyebrow" style="margin:0 2px">À surveiller</p>
@@ -310,7 +315,32 @@ function viewLibrary() {
         <div class="card list-card">${rows || '<p class="muted" style="margin:0;padding:6px 2px">Aucun exercice. Commencez par en ajouter un, avec sa vidéo.</p>'}</div></div>`;
 }
 
+// ---------- Bouton « retour » du téléphone : historique de navigation ----------
+let navKey = null, restoring = false;
+const snap = () => ({ view: S.view, selected: S.selected, ctab: S.ctab, wlib: S.wlib });
+const keyOf = (x) => `${x.view}|${x.view === 'client' ? x.selected : ''}|${x.view === 'client' ? x.ctab : ''}|${x.view === 'library' ? x.wlib : ''}`;
+window.addEventListener('popstate', async (ev) => {
+  const st = ev.state;
+  if (!st || !st.fbm) return;
+  if (S.view === 'wbuild' && S.wedit && !confirm('Quitter sans enregistrer ?')) { history.pushState({ fbm: 1, ...snap() }, ''); return; }
+  restoring = true;
+  if (S.view === 'wbuild') S.wedit = null;
+  if (st.view === 'wbuild' && !S.wedit) st.view = 'library';
+  Object.assign(S, { view: st.view, ctab: st.ctab || S.ctab, wlib: st.wlib || S.wlib });
+  S.msg = '';
+  if (st.view === 'client' && st.selected && st.selected !== S.selected) { await loadClient(st.selected); }
+  else { S.selected = st.selected; render(); }
+  restoring = false;
+});
+function trackNav() {
+  const k = keyOf(snap());
+  if (navKey === null) { history.replaceState({ fbm: 1, ...snap() }, ''); navKey = k; return; }
+  if (k !== navKey && !restoring) history.pushState({ fbm: 1, ...snap() }, '');
+  navKey = k;
+}
+
 function render() {
+  trackNav();
   const v = { dash: viewDash, clients: viewClients, client: viewClient, library: viewLibrary, wbuild: viewBuilder }[S.view] || viewDash;
   const qFocus = document.activeElement?.id === 'q';
   el.innerHTML = `<div class="app coach-app"><div class="with-tabbar">${v()}</div>${tabBar()}</div>`;
@@ -938,5 +968,5 @@ function cWorkouts(c) {
         <button class="btn danger small" data-pdel="${cw.id}" aria-label="Retirer ce plan">✕</button></div>
       ${cfgForm(cw)}</article>`;
   }).join('');
-  return form + (plans || '<p class="muted" style="margin:4px 2px">Aucun entraînement assigné.</p>');
+  return migBanner() + form + (plans || '<p class="muted" style="margin:4px 2px">Aucun entraînement assigné.</p>');
 }

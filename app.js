@@ -1,8 +1,8 @@
 // Portail client · Functional Body Method
-import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612062235';
-import { BOOKING_URL } from './config.js?v=202612062235';
-import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612062235';
-import { startPsy } from './psy.js?v=202612062235';
+import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612071212';
+import { BOOKING_URL } from './config.js?v=202612071212';
+import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612071212';
+import { startPsy } from './psy.js?v=202612071212';
 
 // Fond de l'écran de connexion : « Flux » animé par défaut.
 // Aperçus possibles : ?fond=psy, ?fond=iris, ?fond=photo.
@@ -427,7 +427,7 @@ el.addEventListener('click', async (e) => {
   if (workoutClick(b)) return;
   if (b.id === 'b-install' && installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; return render(); }
   if (b.id === 'b-install-off') { try { localStorage.setItem('fbm-install-off', '1'); } catch (_) {} return render(); }
-  if (b.dataset.tab) { S.tab = b.dataset.tab; window.scrollTo(0, 0); return render(); }
+  if (b.dataset.tab) { if (S.tab !== b.dataset.tab) history.pushState({ fbmTab: b.dataset.tab }, ''); S.tab = b.dataset.tab; window.scrollTo(0, 0); return render(); }
   if (b.dataset.open) { S.msg = ''; location.hash = `exo/${b.dataset.open}`; return; }
   if (b.id === 'b-back') { S.msg = ''; history.length > 1 ? history.back() : (location.hash = ''); return; }
   if (b.dataset.pain) {
@@ -520,6 +520,11 @@ el.addEventListener('submit', async (e) => {
 });
 
 window.addEventListener('hashchange', render);
+// Bouton « retour » : revenir à l'onglet précédent plutôt que quitter l'app
+if (!history.state) history.replaceState({ fbmTab: 'exos' }, '');
+window.addEventListener('popstate', (ev) => {
+  if (ev.state && ev.state.fbmTab && !location.hash.slice(1)) { S.tab = ev.state.fbmTab; render(); }
+});
 
 // ---------------- Démarrage ----------------
 
