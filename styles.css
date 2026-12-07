@@ -238,3 +238,39 @@ button.lrow:active { background: var(--bg); }
 @media (prefers-reduced-motion: reduce) { .runintro { animation: none; } }
 .coachbar { display: block; text-align: center; padding: calc(env(safe-area-inset-top) + 10px) 16px 10px; background: var(--blue); color: #fff; font-size: 14px; text-decoration: none; }
 .coachbar:hover { color: #fff; }
+
+/* ---------- En-têtes : aurore psychédélique subtile ---------- */
+.chead, .hero.dark { position: relative; overflow: hidden; isolation: isolate; }
+.chead > *, .hero.dark > * { position: relative; z-index: 2; }
+/* Halo liquide : trois taches de couleur floues qui dérivent lentement */
+.chead::before, .hero.dark::before {
+  content: ""; position: absolute; inset: -25%; z-index: 0; pointer-events: none;
+  background:
+    radial-gradient(40% 38% at 22% 35%, rgba(20, 106, 251, .62), transparent 70%),
+    radial-gradient(34% 34% at 80% 30%, rgba(140, 82, 255, .5), transparent 70%),
+    radial-gradient(36% 34% at 62% 85%, rgba(34, 211, 238, .34), transparent 70%),
+    radial-gradient(26% 26% at 35% 90%, rgba(236, 72, 153, .14), transparent 70%);
+  filter: blur(22px);
+  animation: aurora-drift 20s ease-in-out infinite alternate, aurora-hue 16s ease-in-out infinite alternate;
+}
+/* Ondes fines en losange, comme le logo, qui tournent très lentement */
+.chead::after, .hero.dark::after {
+  content: ""; position: absolute; z-index: 1; pointer-events: none;
+  width: 820px; height: 820px; right: -380px; top: -400px;
+  background: repeating-radial-gradient(circle, rgba(255, 255, 255, .13) 0 1px, transparent 1.5px 24px);
+  transform: rotate(45deg) scale(1, 1);
+  border-radius: 0;
+  -webkit-mask-image: radial-gradient(circle at center, #000 0%, rgba(0, 0, 0, .55) 40%, transparent 68%);
+          mask-image: radial-gradient(circle at center, #000 0%, rgba(0, 0, 0, .55) 40%, transparent 68%);
+  animation: onde-spin 90s linear infinite;
+}
+@keyframes aurora-drift {
+  0% { transform: translate3d(-4%, -2%, 0) rotate(0deg) scale(1); }
+  50% { transform: translate3d(5%, 3%, 0) rotate(8deg) scale(1.08); }
+  100% { transform: translate3d(-2%, 5%, 0) rotate(-6deg) scale(1.02); }
+}
+@keyframes aurora-hue { from { filter: blur(22px) hue-rotate(-25deg); } to { filter: blur(22px) hue-rotate(35deg); } }
+@keyframes onde-spin { from { transform: rotate(45deg); } to { transform: rotate(405deg); } }
+/* Un léger voile sombre en bas pour garder le texte bien lisible */
+.chead .stack, .hero.dark .stack { text-shadow: 0 1px 18px rgba(9, 11, 24, .55); }
+@media (prefers-reduced-motion: reduce) { .chead::before, .hero.dark::before, .chead::after, .hero.dark::after { animation: none; } }

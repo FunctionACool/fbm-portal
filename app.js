@@ -1,8 +1,8 @@
 // Portail client · Functional Body Method
-import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612071212';
-import { BOOKING_URL } from './config.js?v=202612071212';
-import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612071212';
-import { startPsy } from './psy.js?v=202612071212';
+import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612071433';
+import { BOOKING_URL } from './config.js?v=202612071433';
+import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612071433';
+import { startPsy } from './psy.js?v=202612071433';
 
 // Fond de l'écran de connexion : « Flux » animé par défaut.
 // Aperçus possibles : ?fond=psy, ?fond=iris, ?fond=photo.
