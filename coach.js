@@ -1,7 +1,8 @@
 // Panneau coach · Functional Body Method (mobile d'abord, français)
-import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612071433';
-import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612071433';
-import { BOOKING_URL } from './config.js?v=202612071433';
+import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612151711';
+import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612151711';
+import { monthGrid, groupSets, progression, progressChart, exerciseNames, fmtW, COMMON_LIFTS } from './calendar.js?v=202612151711';
+import { BOOKING_URL } from './config.js?v=202612151711';
 
 const el = document.getElementById('app');
 const dlg = document.getElementById('dlg');
@@ -14,6 +15,7 @@ const S = {
   clients: [], invites: [], exercises: [], recent: [], activeCount: {},
   selected: null, assignments: [], logs: [], notes: [], sessions: [],
   q: '', msg: '', err: false,
+  ssets: [], allSetNames: [], calMonth: null, calDay: null, sedit: null, progEx: '',
   workouts: [], allPlans: [], weekWk: 0, wlib: 'workouts', wedit: null, cplans: [], cwsessions: [],
 };
 const two = (n) => String(n).padStart(2, '0');
@@ -89,6 +91,9 @@ async function loadClient(id) {
     sb.from('workout_sessions').select('*').eq('client_id', id).order('finished_at', { ascending: false }),
   ]);
   S.cplans = cp.data || []; S.cwsessions = cs.data || [];
+  const ss = await sb.from('session_sets').select('*').eq('client_id', id).order('sort').order('set_no');
+  S.needMig6 = !!ss.error || (S.sessions.length > 0 && !('start_time' in S.sessions[0]));
+  S.ssets = ss.data || [];
   render();
 }
 
@@ -132,7 +137,7 @@ function header(title, sub = '', back = false) {
 }
 
 function tabBar() {
-  const cur = S.view === 'client' ? 'clients' : S.view === 'wbuild' ? 'library' : S.view;
+  const cur = S.view === 'client' || S.view === 'sedit' ? 'clients' : S.view === 'wbuild' ? 'library' : S.view;
   const b = (k, label) => `<button data-view="${k}" ${cur === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${label}</span></button>`;
   return `<nav class="tabbar three" aria-label="Navigation coach">${b('dash', 'Aujourd’hui')}${b('clients', 'Clients')}${b('library', 'Bibliothèque')}</nav>`;
 }
@@ -213,7 +218,7 @@ function viewClient() {
   const c = S.clients.find((x) => x.id === S.selected);
   if (!c) { S.view = 'clients'; return viewClients(); }
   const st = clientStats(c.id, S.logs);
-  const tabs = [['wk', 'Entraîn.'], ['exos', 'Exercices'], ['notes', 'Notes'], ['sessions', 'Séances'], ['progress', 'Progrès'], ['infos', 'Infos']]
+  const tabs = [['wk', 'Entraîn.'], ['exos', 'Exercices'], ['notes', 'Notes'], ['sessions', 'Calendrier'], ['progress', 'Progrès'], ['infos', 'Infos']]
     .map(([k, l]) => `<button data-ctab="${k}" ${S.ctab === k ? 'aria-current="page"' : ''}>${l}</button>`).join('');
   const body = { wk: cWorkouts, notes: cNotes, exos: cExos, sessions: cSessions, progress: cProgress, infos: cInfos }[S.ctab](c, st);
   return header(esc(c.full_name || c.email), esc(c.programme_title || c.email), true)
@@ -255,24 +260,6 @@ function cExos() {
         <button class="linkbtn" type="button" data-edit="new">+ Créer un nouvel exercice</button></form>`
       : '<div class="card stack"><p class="muted" style="margin:0">Votre bibliothèque est vide. Créez un premier exercice (avec sa vidéo) :</p><button class="btn small" data-edit="new">+ Créer un exercice</button></div>'}
     ${assigned || '<p class="muted" style="margin:4px 2px">Aucun exercice assigné.</p>'}`;
-}
-
-function cSessions() {
-  const list = S.sessions.map((x) => `<article class="card stack" style="gap:6px">
-      <div class="row"><strong>${esc(x.service || '—')}</strong><span class="small muted">${fmtDate(x.session_date)}</span></div>
-      ${x.summary ? `<p style="margin:0;line-height:1.55;white-space:pre-line">${esc(x.summary)}</p>` : ''}
-      <button class="linkbtn" data-del-session="${x.id}">Supprimer</button></article>`).join('');
-  const opts = SERVICES.map((s) => `<option>${s}</option>`).join('');
-  return `<form id="f-session" class="card stack">
-      <strong>Enregistrer une séance</strong>
-      <div class="field"><label for="s-date" class="small muted">Date</label>
-        <input class="input" id="s-date" type="date" value="${localDate()}" required></div>
-      <div class="field"><label for="s-service" class="small muted">Service</label>
-        <select class="input" id="s-service">${opts}</select></div>
-      <label for="s-sum" class="small muted">Résumé (visible par le client)</label>
-      <textarea class="input" id="s-sum" placeholder="Zones travaillées, observations, recommandations…"></textarea>
-      <button class="btn small" type="submit">Enregistrer la séance</button></form>
-    ${list || '<p class="muted" style="margin:4px 2px">Aucune séance enregistrée.</p>'}`;
 }
 
 function painBars(logs, n) {
@@ -322,7 +309,9 @@ const keyOf = (x) => `${x.view}|${x.view === 'client' ? x.selected : ''}|${x.vie
 window.addEventListener('popstate', async (ev) => {
   const st = ev.state;
   if (!st || !st.fbm) return;
-  if (S.view === 'wbuild' && S.wedit && !confirm('Quitter sans enregistrer ?')) { history.pushState({ fbm: 1, ...snap() }, ''); return; }
+  if (((S.view === 'wbuild' && S.wedit) || (S.view === 'sedit' && S.sedit)) && !confirm('Quitter sans enregistrer ?')) { history.pushState({ fbm: 1, ...snap() }, ''); return; }
+  if (S.view === 'sedit') S.sedit = null;
+  if (st.view === 'sedit') st.view = 'client';
   restoring = true;
   if (S.view === 'wbuild') S.wedit = null;
   if (st.view === 'wbuild' && !S.wedit) st.view = 'library';
@@ -341,7 +330,7 @@ function trackNav() {
 
 function render() {
   trackNav();
-  const v = { dash: viewDash, clients: viewClients, client: viewClient, library: viewLibrary, wbuild: viewBuilder }[S.view] || viewDash;
+  const v = { dash: viewDash, clients: viewClients, client: viewClient, library: viewLibrary, wbuild: viewBuilder, sedit: viewSessionEditor }[S.view] || viewDash;
   const qFocus = document.activeElement?.id === 'q';
   el.innerHTML = `<div class="app coach-app"><div class="with-tabbar">${v()}</div>${tabBar()}</div>`;
   if (qFocus) { const q = el.querySelector('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
@@ -426,6 +415,7 @@ function openExercise(id) {
 
 el.addEventListener('input', (ev) => {
   const t = ev.target;
+  if (sessionEditorInput(t)) return;
   if (t.id === 'q') { S.q = t.value; return render(); }
   if (t.dataset.wf && S.wedit) S.wedit[t.dataset.wf] = t.value;
   if (t.dataset.if && S.wedit) {
@@ -444,8 +434,10 @@ el.addEventListener('click', async (ev) => {
   const b = ev.target.closest('button');
   if (!b) return;
   if (b.id === 'b-install' && installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; return render(); }
+  if (sessionEditorClick(b)) return;
   if (b.dataset.view) { S.view = b.dataset.view; S.msg = ''; window.scrollTo(0, 0); return render(); }
   if (b.dataset.ctab) { S.ctab = b.dataset.ctab; S.msg = ''; return render(); }
+  if (b.id === 'b-back' && S.view === 'sedit') { if (!confirm('Quitter sans enregistrer ?')) return; S.sedit = null; S.view = 'client'; S.msg = ''; return render(); }
   if (b.id === 'b-back') {
     if (S.view === 'wbuild') { if (!confirm('Quitter sans enregistrer ?')) return; const back = S.wedit?.client_id || S.fromClient; S.wedit = null; S.view = back ? 'client' : 'library'; S.fromClient = false; S.msg = ''; return render(); }
     S.view = 'clients'; S.msg = ''; return render();
@@ -614,6 +606,7 @@ el.addEventListener('submit', async (ev) => {
     done(error);
     return loadClient(S.selected);
   }
+  if (f.id === 'f-sedit') { await saveSession(); if (btn) btn.disabled = false; return; }
   if (f.id === 'f-session') {
     const { error } = await sb.from('sessions').insert({
       client_id: S.selected, session_date: val('#s-date'), service: val('#s-service'), summary: val('#s-sum'),
@@ -969,4 +962,177 @@ function cWorkouts(c) {
       ${cfgForm(cw)}</article>`;
   }).join('');
   return migBanner() + form + (plans || '<p class="muted" style="margin:4px 2px">Aucun entraînement assigné.</p>');
+}
+
+// =====================================================================
+// Calendrier des séances et charges (coach)
+// =====================================================================
+
+function sessionsOfDay(day) { return S.sessions.filter((x) => x.session_date === day).sort((a, b) => String(a.start_time || '').localeCompare(String(b.start_time || ''))); }
+const hhmm = (t) => (t ? String(t).slice(0, 5).replace(':', ' h ') : '');
+
+function sessionCard(x, editable) {
+  const groups = groupSets(S.ssets.filter((s) => s.session_id === x.id));
+  const loads = groups.map((g) => `<div class="stack" style="gap:6px"><strong style="font-size:15px">${esc(g.exercise)}</strong>
+      <div class="setline">${g.sets.map((s) => `<span class="setpill">S${s.set_no} · ${fmtW(s.weight)} ${s.unit}${s.reps !== null && s.reps !== undefined ? ` × ${s.reps}` : ''}</span>`).join('')}</div></div>`).join('');
+  return `<article class="card stack" style="gap:10px">
+      <div class="row"><strong style="font:600 17px Saira,sans-serif">${esc(x.service || 'Séance')}</strong>
+        <span class="small muted">${fmtDate(x.session_date, { weekday: 'short', day: 'numeric', month: 'short' })}${x.start_time ? ` · ${hhmm(x.start_time)}` : ''}</span></div>
+      ${x.summary ? `<p style="margin:0;line-height:1.55;white-space:pre-line">${esc(x.summary)}</p>` : ''}
+      ${loads}
+      ${editable ? `<div class="row" style="gap:8px;justify-content:flex-start"><button class="btn outline small" data-sedit="${x.id}">Modifier</button><button class="btn danger small" data-del-session="${x.id}" aria-label="Supprimer la séance">✕</button></div>` : ''}
+    </article>`;
+}
+
+function cSessions() {
+  if (!S.calMonth) { const n = new Date(); S.calMonth = new Date(n.getFullYear(), n.getMonth(), 1); }
+  const day = S.calDay || localDate();
+  const list = sessionsOfDay(day);
+  const today = localDate();
+  const next = S.sessions.filter((x) => x.session_date >= today).sort((a, b) => (a.session_date + (a.start_time || '')).localeCompare(b.session_date + (b.start_time || '')))[0];
+  const names = exerciseNames(S.ssets);
+  if (!S.progEx || !names.includes(S.progEx)) S.progEx = names[0] || '';
+  const prog = S.progEx ? progression(S.progEx, S.ssets, S.sessions) : { points: [] };
+  return `${S.needMig6 ? '<p class="msg err">Action requise : exécutez le SQL « migration-006 » dans Supabase pour activer l’heure et les charges.</p>' : ''}
+    <div class="card">${monthGrid(S.calMonth, S.sessions, day)}</div>
+    <div class="row" style="gap:8px;flex-wrap:nowrap"><button class="btn" data-sedit="new" style="flex:1">+ Séance le ${fmtDate(day, { day: 'numeric', month: 'short' })}</button></div>
+    ${next ? `<p class="small muted" style="margin:0 4px">Prochaine séance : <strong style="color:var(--ink)">${fmtDate(next.session_date, { weekday: 'long', day: 'numeric', month: 'long' })}${next.start_time ? ` à ${hhmm(next.start_time)}` : ''}</strong></p>` : ''}
+    <p class="eyebrow" style="margin:6px 2px 0">${fmtDate(day, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+    ${list.length ? list.map((x) => sessionCard(x, true)).join('') : '<p class="muted" style="margin:0 4px">Aucune séance ce jour-là.</p>'}
+    <div class="card stack" style="margin-top:8px">
+      <strong>Progression des charges</strong>
+      ${names.length ? `<select class="input" data-progex aria-label="Exercice">${names.map((n) => `<option ${n === S.progEx ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+        ${progressChart(prog.points, prog.unit)}
+        ${prog.points.length ? `<div class="list-card" style="margin:0 -16px">${[...prog.points].reverse().slice(0, 8).map((p) => `<div class="lrow" style="cursor:default"><span style="flex:1">${fmtDate(p.date, { day: 'numeric', month: 'short', year: 'numeric' })}</span><strong>${fmtW(p.w)} ${prog.unit}${p.reps ? ` × ${p.reps}` : ''}</strong></div>`).join('')}</div>` : ''}`
+        : '<p class="muted" style="margin:0">Notez des charges dans une séance (exercice, séries, poids, répétitions) pour voir la courbe ici.</p>'}
+    </div>`;
+}
+
+// ---------- Éditeur de séance ----------
+let setKey = 0;
+const blankSet = (prev) => ({ _k: ++setKey, weight: prev?.weight ?? '', reps: prev?.reps ?? '' });
+const blankEx = (name = '') => ({ _k: ++setKey, exercise: name, unit: S.lastUnit || 'lb', sets: [blankSet()] });
+
+function openSessionEditor(id) {
+  const day = S.calDay || localDate();
+  if (id === 'new') {
+    const lastSvc = [...S.sessions].sort((x, y) => y.session_date.localeCompare(x.session_date))[0]?.service;
+    S.sedit = { id: null, date: day, time: '', service: SERVICES.includes(lastSvc) ? lastSvc : SERVICES[0], summary: '', exercises: [] };
+  } else {
+    const x = S.sessions.find((s) => s.id === id);
+    const groups = groupSets(S.ssets.filter((s) => s.session_id === id));
+    S.sedit = {
+      id, date: x.session_date, time: x.start_time ? String(x.start_time).slice(0, 5) : '', service: x.service || SERVICES[0], summary: x.summary || '',
+      exercises: groups.map((g) => ({ _k: ++setKey, exercise: g.exercise, unit: g.unit, sets: g.sets.map((s) => ({ _k: ++setKey, weight: s.weight === null ? '' : String(Number(s.weight)), reps: s.reps === null ? '' : String(s.reps) })) })),
+    };
+  }
+  S.view = 'sedit'; S.msg = ''; window.scrollTo(0, 0); render();
+}
+
+function lastTimeHint(name) {
+  const n = name.trim().toLowerCase(); if (!n) return '';
+  const prev = S.ssets.filter((s) => s.exercise.trim().toLowerCase() === n && s.session_id !== S.sedit.id);
+  if (!prev.length) return '';
+  const date = Object.fromEntries(S.sessions.map((x) => [x.id, x.session_date]));
+  const lastId = prev.map((s) => s.session_id).sort((a, b) => (date[b] || '').localeCompare(date[a] || ''))[0];
+  const ss = prev.filter((s) => s.session_id === lastId).sort((a, b) => a.set_no - b.set_no);
+  return `<div class="hint">Dernière fois (${fmtDate(date[lastId], { day: 'numeric', month: 'short' })}) : ${ss.map((s) => `${fmtW(s.weight)}${s.reps ? '×' + s.reps : ''}`).join(' · ')} ${ss[0].unit}
+    <button type="button" class="linkbtn" data-copylast="${esc(name)}" style="margin-left:6px">Reprendre</button></div>`;
+}
+
+function viewSessionEditor() {
+  const e = S.sedit; if (!e) { S.view = 'client'; return viewClient(); }
+  const c = S.clients.find((x) => x.id === S.selected);
+  const opts = SERVICES.map((s) => `<option ${s === e.service ? 'selected' : ''}>${s}</option>`).join('');
+  const sugg = [...new Set([...exerciseNames(S.allSetNames || []), ...S.exercises.map((x) => x.name_fr), ...COMMON_LIFTS])];
+  const exs = e.exercises.map((x, i) => `<div class="card stack" style="gap:10px">
+      <div class="row" style="flex-wrap:nowrap;gap:8px">
+        <label for="sx-${x._k}" style="position:absolute;left:-9999px">Exercice</label>
+        <input class="input" id="sx-${x._k}" list="lifts" data-sx="${i}:exercise" value="${esc(x.exercise)}" placeholder="Exercice (ex. Press de banca)" style="height:48px;flex:1">
+        <button type="button" class="btn danger small" data-sxdel="${i}" aria-label="Retirer l’exercice" style="width:44px;padding:0">✕</button></div>
+      <div id="hint-${i}">${lastTimeHint(x.exercise)}</div>
+      <div class="row" style="justify-content:flex-start;gap:8px"><span class="small muted">Unité</span>
+        <span class="unit-toggle" role="group" aria-label="Unité"><button type="button" data-sunit="${i}:lb" aria-pressed="${x.unit === 'lb'}">lb</button><button type="button" data-sunit="${i}:kg" aria-pressed="${x.unit === 'kg'}">kg</button></span></div>
+      <div class="setgrid"><span class="h">Série</span><span class="h">Poids (${x.unit})</span><span class="h">Répétitions</span><span></span>
+        ${x.sets.map((s, j) => `<span class="n">Set ${j + 1}</span>
+          <input class="input" inputmode="decimal" data-ss="${i}:${j}:weight" value="${esc(s.weight)}" aria-label="Poids série ${j + 1}" placeholder="0">
+          <input class="input" inputmode="numeric" data-ss="${i}:${j}:reps" value="${esc(s.reps)}" aria-label="Répétitions série ${j + 1}" placeholder="0">
+          <button type="button" class="cdel" data-ssdel="${i}:${j}" aria-label="Retirer la série ${j + 1}">✕</button>`).join('')}</div>
+      <button type="button" class="btn outline small" data-ssadd="${i}">+ Série</button>
+    </div>`).join('');
+  return header(e.id ? 'Modifier la séance' : 'Nouvelle séance', esc(c?.full_name || ''), true)
+    + `<form id="f-sedit" class="section" style="gap:12px;padding-bottom:30px">${msgBox()}
+      <datalist id="lifts">${sugg.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
+      <div class="card stack">
+        <div class="grid2s"><div class="field"><label for="se-date">Date</label><input class="input" id="se-date" type="date" data-se="date" value="${e.date}" required></div>
+          <div class="field"><label for="se-time">Heure</label><input class="input" id="se-time" type="time" data-se="time" value="${e.time}"></div></div>
+        <div class="field"><label for="se-service">Service</label><select class="input" id="se-service" data-se="service">${opts}</select></div>
+        <div class="field"><label for="se-sum">Résumé (visible par le client)</label><textarea class="input" id="se-sum" data-se="summary" placeholder="Zones travaillées, observations, recommandations…">${esc(e.summary)}</textarea></div>
+      </div>
+      <div class="row" style="padding:2px"><strong style="font:600 13px Saira,sans-serif;letter-spacing:.14em;text-transform:uppercase">Charges</strong><span class="small muted">visibles par le client</span></div>
+      ${exs || '<p class="muted" style="margin:0 4px">Ajoutez les exercices faits pendant la séance avec leurs séries.</p>'}
+      <button type="button" class="btn outline" data-sxadd>+ Exercice</button>
+      <button type="submit" class="btn">Enregistrer la séance</button>
+    </form>`;
+}
+
+async function saveSession() {
+  const e = S.sedit;
+  if (!e.date) return flash('Choisissez une date.', true);
+  const row = { client_id: S.selected, session_date: e.date, service: e.service, summary: e.summary.trim(), start_time: e.time || null };
+  let id = e.id, error;
+  if (id) ({ error } = await sb.from('sessions').update(row).eq('id', id));
+  else { const r = await sb.from('sessions').insert(row).select().single(); error = r.error; id = r.data?.id; }
+  if (error) return flash(/start_time/.test(error.message) ? 'Exécutez d’abord le SQL « migration-006 » dans Supabase.' : `Erreur : ${error.message}`, true);
+  await sb.from('session_sets').delete().eq('session_id', id);
+  const rows = [];
+  e.exercises.filter((x) => x.exercise.trim()).forEach((x, i) => x.sets.forEach((s, j) => {
+    const w = String(s.weight).replace(',', '.').trim(), r = String(s.reps).trim();
+    if (w === '' && r === '') return;
+    rows.push({ session_id: id, client_id: S.selected, sort: i, exercise: x.exercise.trim(), set_no: j + 1, unit: x.unit, weight: w === '' || isNaN(+w) ? null : +w, reps: r === '' || isNaN(+r) ? null : Math.round(+r) });
+  }));
+  if (rows.length) { const r2 = await sb.from('session_sets').insert(rows); if (r2.error) return flash(`Erreur charges : ${r2.error.message}`, true); }
+  S.lastUnit = e.exercises[e.exercises.length - 1]?.unit || S.lastUnit;
+  S.calDay = e.date; const d = new Date(+e.date.slice(0, 4), +e.date.slice(5, 7) - 1, 1); S.calMonth = d;
+  S.sedit = null; S.view = 'client'; S.ctab = 'sessions';
+  S.msg = 'Séance enregistrée. Le client la voit dans son calendrier.'; S.err = false;
+  return loadClient(S.selected);
+}
+
+function sessionEditorClick(b) {
+  const e = S.sedit;
+  if (b.dataset.calNav) { S.calMonth = new Date(S.calMonth.getFullYear(), S.calMonth.getMonth() + +b.dataset.calNav, 1); render(); return true; }
+  if (b.dataset.calDay) { S.calDay = b.dataset.calDay; render(); return true; }
+  if (b.dataset.sedit) { openSessionEditor(b.dataset.sedit); return true; }
+  if (!e) return false;
+  if (b.hasAttribute('data-sxadd')) { e.exercises.push(blankEx()); render(); const ins = el.querySelectorAll('[data-sx$=":exercise"]'); ins[ins.length - 1]?.focus(); return true; }
+  if (b.dataset.sxdel !== undefined) { e.exercises.splice(+b.dataset.sxdel, 1); render(); return true; }
+  if (b.dataset.ssadd !== undefined) { const x = e.exercises[+b.dataset.ssadd]; x.sets.push(blankSet(x.sets[x.sets.length - 1])); render(); return true; }
+  if (b.dataset.ssdel) { const [i, j] = b.dataset.ssdel.split(':').map(Number); e.exercises[i].sets.splice(j, 1); if (!e.exercises[i].sets.length) e.exercises[i].sets.push(blankSet()); render(); return true; }
+  if (b.dataset.sunit) { const [i, u] = b.dataset.sunit.split(':'); e.exercises[+i].unit = u; render(); return true; }
+  if (b.dataset.copylast) {
+    const n = b.dataset.copylast.trim().toLowerCase();
+    const idx = e.exercises.findIndex((x) => x.exercise.trim().toLowerCase() === n);
+    const date = Object.fromEntries(S.sessions.map((x) => [x.id, x.session_date]));
+    const prev = S.ssets.filter((s) => s.exercise.trim().toLowerCase() === n && s.session_id !== e.id);
+    const lastId = prev.map((s) => s.session_id).sort((a, c) => (date[c] || '').localeCompare(date[a] || ''))[0];
+    const ss = prev.filter((s) => s.session_id === lastId).sort((a, c) => a.set_no - c.set_no);
+    if (idx >= 0 && ss.length) { e.exercises[idx].unit = ss[0].unit; e.exercises[idx].sets = ss.map((s) => ({ _k: ++setKey, weight: s.weight === null ? '' : String(Number(s.weight)), reps: s.reps === null ? '' : String(s.reps) })); render(); }
+    return true;
+  }
+  return false;
+}
+
+function sessionEditorInput(t) {
+  const e = S.sedit;
+  if (t.dataset.progex !== undefined && t.tagName === 'SELECT') { S.progEx = t.value; render(); return true; }
+  if (!e) return false;
+  if (t.dataset.se) { e[t.dataset.se] = t.value; return true; }
+  if (t.dataset.sx) {
+    const [i] = t.dataset.sx.split(':'); e.exercises[+i].exercise = t.value;
+    const h = el.querySelector(`#hint-${i}`); if (h) h.innerHTML = lastTimeHint(t.value);
+    return true;
+  }
+  if (t.dataset.ss) { const [i, j, k] = t.dataset.ss.split(':'); e.exercises[+i].sets[+j][k] = t.value; return true; }
+  return false;
 }

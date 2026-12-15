@@ -1,8 +1,9 @@
 // Portail client · Functional Body Method
-import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612071433';
-import { BOOKING_URL } from './config.js?v=202612071433';
-import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612071433';
-import { startPsy } from './psy.js?v=202612071433';
+import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612151711';
+import { BOOKING_URL } from './config.js?v=202612151711';
+import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612151711';
+import { monthGrid, groupSets, progression, progressChart, exerciseNames, fmtW } from './calendar.js?v=202612151711';
+import { startPsy } from './psy.js?v=202612151711';
 
 // Fond de l'écran de connexion : « Flux » animé par défaut.
 // Aperçus possibles : ?fond=psy, ?fond=iris, ?fond=photo.
@@ -33,9 +34,9 @@ const T = {
     privacy: 'Politique de confidentialité', accept: 'Continuer',
     installTitle: 'Installez l’app sur votre téléphone', installAndroid: 'Elle s’ouvrira en plein écran et vous resterez connecté.', installBtn: 'Installer', installMenu: 'Ouvrez le menu ⋮ du navigateur, puis « Ajouter à l’écran d’accueil ». Vous resterez connecté et l’app s’ouvrira en plein écran.', installIOS: 'Touchez le bouton Partager, puis « Sur l’écran d’accueil ». Vous resterez connecté et l’app s’ouvrira en plein écran.', later: 'Plus tard',
     hello: 'Bonjour', today: 'Exercices correctifs du jour', session: "Séance du jour",
-    tabExos: 'Exercices', tabNotes: 'Notes', tabSessions: 'Séances', tabProgress: 'Progrès',
+    tabExos: 'Exercices', tabNotes: 'Notes', tabSessions: 'Calendrier', tabProgress: 'Progrès',
     notesTitle: 'Notes d’Andrés', noNotes: 'Les notes et conseils d’Andrés apparaîtront ici.',
-    sessionsTitle: 'Vos séances', noSessions: 'Le résumé de vos séances avec Andrés apparaîtra ici.',
+    sessionsTitle: 'Votre calendrier', noSessions: 'Vos séances avec Andrés apparaîtront ici, avec les charges de chaque exercice.', noDay: 'Aucune séance ce jour-là.', myProg: 'Ma progression', noLoads: 'Vos charges apparaîtront ici après vos séances avec Andrés.', nextSession: 'Prochaine séance', at: 'à', set: 'Série',
     progressTitle: 'Votre progression', daysActive: 'Jours actifs (7 j)', streak: 'Série en cours',
     days: (n) => `${n} jour${n > 1 ? 's' : ''}`, doneMonth: 'Exercices faits (30 j)', avgPain: 'Douleur moyenne (7 j)',
     painTrend: 'Douleur moyenne par jour, 30 derniers jours', noPainData: 'Notez votre douleur après chaque exercice pour voir votre courbe ici.',
@@ -69,9 +70,9 @@ const T = {
     privacy: 'Privacy policy', accept: 'Continue',
     installTitle: 'Install the app on your phone', installAndroid: 'It will open full screen and keep you logged in.', installBtn: 'Install', installMenu: 'Open the browser menu ⋮, then “Add to Home screen”. You will stay logged in and the app will open full screen.', installIOS: 'Tap the Share button, then “Add to Home Screen”. You will stay logged in and the app will open full screen.', later: 'Later',
     hello: 'Hello', today: "Today's corrective exercises", session: "Today's session",
-    tabExos: 'Exercises', tabNotes: 'Notes', tabSessions: 'Sessions', tabProgress: 'Progress',
+    tabExos: 'Exercises', tabNotes: 'Notes', tabSessions: 'Calendar', tabProgress: 'Progress',
     notesTitle: 'Notes from Andrés', noNotes: 'Notes and advice from Andrés will appear here.',
-    sessionsTitle: 'Your sessions', noSessions: 'Summaries of your sessions with Andrés will appear here.',
+    sessionsTitle: 'Your calendar', noSessions: 'Your sessions with Andrés will appear here, with the weights for each exercise.', noDay: 'No session on this day.', myProg: 'My progress', noLoads: 'Your weights will appear here after your sessions with Andrés.', nextSession: 'Next session', at: 'at', set: 'Set',
     progressTitle: 'Your progress', daysActive: 'Active days (7 d)', streak: 'Current streak',
     days: (n) => `${n} day${n > 1 ? 's' : ''}`, doneMonth: 'Exercises done (30 d)', avgPain: 'Average pain (7 d)',
     painTrend: 'Average pain per day, last 30 days', noPainData: 'Rate your pain after each exercise to see your curve here.',
@@ -89,7 +90,7 @@ const el = document.getElementById('app');
 const S = {
   lang: localStorage.getItem('fbm-lang') || (navigator.language.startsWith('en') ? 'en' : 'fr'),
   user: null, profile: null, items: [], logs: {}, email: '', mode: 'login', recovery: false, showPw: false, msg: '', err: false,
-  pain: {}, videoUrls: {}, cws: [], wsessions: [], tab: 'exos', notes: [], sessions: [], logs30: [],
+  pain: {}, videoUrls: {}, ssets: [], calMonth: null, calDay: null, progEx: '', cws: [], wsessions: [], tab: 'exos', notes: [], sessions: [], logs30: [],
 };
 const t = (k, ...a) => { const v = T[S.lang][k]; return typeof v === 'function' ? v(...a) : v; };
 
@@ -235,7 +236,7 @@ function tabExos() {
     <div class="section">
       <div class="appt">
         <p class="eyebrow">${t('nextAppt')}</p>
-        <strong style="font:600 19px/1.3 Saira,sans-serif">${p.next_appointment ? esc(p.next_appointment) : t('noAppt')}</strong>
+        <strong style="font:600 19px/1.3 Saira,sans-serif">${(() => { const nx = nextSession(); return nx ? `${esc(nx.service || '')} · ${fmtDate(nx.session_date, { weekday: 'long', day: 'numeric', month: 'long' })}${nx.start_time ? ` ${t('at')} ${hhmm(nx.start_time)}` : ''}` : p.next_appointment ? esc(p.next_appointment) : t('noAppt'); })()}</strong>
         <a class="btn white" style="margin-top:12px" href="${BOOKING_URL}" target="_blank" rel="noopener">${t('book')}</a>
       </div>
     </div>
@@ -255,15 +256,41 @@ function tabNotes() {
   return hero(`<h1 style="font-size:30px">${t('notesTitle')}</h1>`) + `<div class="section" style="gap:12px">${list}</div>`;
 }
 
+const hhmm = (tm) => (tm ? String(tm).slice(0, 5).replace(':', S.lang === 'en' ? ':' : ' h ') : '');
+function nextSession() {
+  const today = localDate();
+  return S.sessions.filter((x) => x.session_date >= today).sort((a, b) => (a.session_date + (a.start_time || '')).localeCompare(b.session_date + (b.start_time || '')))[0];
+}
+
 function tabSessions() {
-  const list = S.sessions.length
-    ? S.sessions.map((x) => `<article class="card stack" style="gap:8px">
-        <div class="row"><strong style="font:600 17px Saira,sans-serif">${esc(x.service || '—')}</strong>
-          <span class="small muted">${fmtDate(x.session_date, { day: 'numeric', month: 'long', year: 'numeric' })}</span></div>
-        ${x.summary ? `<p style="margin:0;line-height:1.6;white-space:pre-line">${esc(x.summary)}</p>` : ''}</article>`).join('')
-    : `<p class="card muted" style="margin:0;line-height:1.5">${t('noSessions')}</p>`;
-  return hero(`<h1 style="font-size:30px">${t('sessionsTitle')}</h1>`)
-    + `<div class="section" style="gap:12px">${list}
+  if (!S.calMonth) { const n = new Date(); S.calMonth = new Date(n.getFullYear(), n.getMonth(), 1); }
+  if (!S.calDay) { const past = S.sessions.filter((x) => x.session_date <= localDate()).sort((a, b) => b.session_date.localeCompare(a.session_date))[0]; S.calDay = past ? past.session_date : localDate(); if (past) S.calMonth = new Date(+past.session_date.slice(0, 4), +past.session_date.slice(5, 7) - 1, 1); }
+  const day = S.calDay;
+  const list = S.sessions.filter((x) => x.session_date === day).sort((a, b) => String(a.start_time || '').localeCompare(String(b.start_time || '')));
+  const cards = list.map((x) => {
+    const groups = groupSets(S.ssets.filter((st) => st.session_id === x.id));
+    return `<article class="card stack" style="gap:10px">
+      <div class="row"><strong style="font:600 17px Saira,sans-serif">${esc(x.service || '—')}</strong>
+        <span class="small muted">${x.start_time ? hhmm(x.start_time) : ''}</span></div>
+      ${x.summary ? `<p style="margin:0;line-height:1.6;white-space:pre-line">${esc(x.summary)}</p>` : ''}
+      ${groups.map((g) => `<div class="stack" style="gap:6px"><strong style="font-size:15px">${esc(g.exercise)}</strong>
+        <div class="setline">${g.sets.map((st) => `<span class="setpill">${t('set')} ${st.set_no} · ${fmtW(st.weight)} ${st.unit}${st.reps !== null && st.reps !== undefined ? ` × ${st.reps}` : ''}</span>`).join('')}</div></div>`).join('')}
+    </article>`;
+  }).join('');
+  const nx = nextSession();
+  const names = exerciseNames(S.ssets);
+  if (!S.progEx || !names.includes(S.progEx)) S.progEx = names[0] || '';
+  const prog = S.progEx ? progression(S.progEx, S.ssets, S.sessions) : { points: [] };
+  return hero(`<h1 style="font-size:30px">${t('sessionsTitle')}</h1>
+      ${nx ? `<p style="margin:0;color:var(--muted-dark)">${t('nextSession')} : <strong style="color:#fff">${fmtDate(nx.session_date, { weekday: 'long', day: 'numeric', month: 'long' })}${nx.start_time ? ` ${t('at')} ${hhmm(nx.start_time)}` : ''}</strong></p>` : ''}`)
+    + `<div class="section" style="gap:12px">
+      ${S.sessions.length ? '' : `<p class="card muted" style="margin:0;line-height:1.5">${t('noSessions')}</p>`}
+      <div class="card">${monthGrid(S.calMonth, S.sessions, day, S.lang)}</div>
+      <p class="eyebrow" style="margin:4px 2px 0">${fmtDate(day, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+      ${cards || `<p class="muted" style="margin:0 4px">${t('noDay')}</p>`}
+      <div class="card stack" style="margin-top:6px"><strong>${t('myProg')}</strong>
+        ${names.length ? `<select class="input" data-progex aria-label="${t('myProg')}">${names.map((n) => `<option ${n === S.progEx ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>${progressChart(prog.points, prog.unit, S.lang)}`
+          : `<p class="muted" style="margin:0">${t('noLoads')}</p>`}</div>
       <a class="btn ink" href="${BOOKING_URL}" target="_blank" rel="noopener" style="margin-top:6px">${t('book')}</a></div>`;
 }
 
@@ -395,7 +422,9 @@ async function loadAll() {
     sb.from('logs').select('assignment_id, done_on, pain').eq('client_id', uid).gte('done_on', daysAgo(29)),
   ]);
   if (!S.preview) { S.cws = cwr.data || []; S.wsessions = wsr.data || []; }
-  S.notes = n.data || []; S.sessions = se.data || []; S.logs30 = l30.data || [];
+  S.notes = n.data || [];
+  const ss = await sb.from('session_sets').select('*').eq('client_id', uid).order('sort').order('set_no');
+  S.ssets = ss.data || []; S.sessions = se.data || []; S.logs30 = l30.data || [];
   render();
 }
 
@@ -425,6 +454,8 @@ el.addEventListener('click', async (e) => {
   if (!b) return;
   if (b.dataset.lang) return setLang(b.dataset.lang);
   if (workoutClick(b)) return;
+  if (b.dataset.calNav) { S.calMonth = new Date(S.calMonth.getFullYear(), S.calMonth.getMonth() + +b.dataset.calNav, 1); return render(); }
+  if (b.dataset.calDay) { S.calDay = b.dataset.calDay; return render(); }
   if (b.id === 'b-install' && installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; return render(); }
   if (b.id === 'b-install-off') { try { localStorage.setItem('fbm-install-off', '1'); } catch (_) {} return render(); }
   if (b.dataset.tab) { if (S.tab !== b.dataset.tab) history.pushState({ fbmTab: b.dataset.tab }, ''); S.tab = b.dataset.tab; window.scrollTo(0, 0); return render(); }
@@ -520,6 +551,7 @@ el.addEventListener('submit', async (e) => {
 });
 
 window.addEventListener('hashchange', render);
+el.addEventListener('change', (e) => { if (e.target.dataset && e.target.dataset.progex !== undefined) { S.progEx = e.target.value; render(); } });
 // Bouton « retour » : revenir à l'onglet précédent plutôt que quitter l'app
 if (!history.state) history.replaceState({ fbmTab: 'exos' }, '');
 window.addEventListener('popstate', (ev) => {
