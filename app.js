@@ -1,9 +1,9 @@
 // Portail client · Functional Body Method
-import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612151711';
-import { BOOKING_URL } from './config.js?v=202612151711';
-import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612151711';
-import { monthGrid, groupSets, progression, progressChart, exerciseNames, fmtW } from './calendar.js?v=202612151711';
-import { startPsy } from './psy.js?v=202612151711';
+import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612152150';
+import { BOOKING_URL } from './config.js?v=202612152150';
+import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612152150';
+import { monthGrid, groupSets, progression, progressChart, exerciseNames, fmtW } from './calendar.js?v=202612152150';
+import { startPsy } from './psy.js?v=202612152150';
 
 // Fond de l'écran de connexion : « Flux » animé par défaut.
 // Aperçus possibles : ?fond=psy, ?fond=iris, ?fond=photo.
@@ -205,7 +205,7 @@ function installCard() {
   let off = false;
   try { off = localStorage.getItem('fbm-install-off') === '1'; } catch (_) {}
   if (standalone() || off) return '';
-  return `<div class="section"><div class="card stack" style="gap:10px;border:1px solid var(--blue-soft)">
+  return `<div class="section install-card"><div class="card stack" style="gap:10px;border:1px solid var(--blue-soft)">
       <strong>${t('installTitle')}</strong>
       <p class="small muted" style="margin:0;line-height:1.5">${isIOS ? t('installIOS') : installEvt ? t('installAndroid') : t('installMenu')}</p>
       <div class="row" style="justify-content:flex-start;gap:8px">
@@ -285,9 +285,11 @@ function tabSessions() {
       ${nx ? `<p style="margin:0;color:var(--muted-dark)">${t('nextSession')} : <strong style="color:#fff">${fmtDate(nx.session_date, { weekday: 'long', day: 'numeric', month: 'long' })}${nx.start_time ? ` ${t('at')} ${hhmm(nx.start_time)}` : ''}</strong></p>` : ''}`)
     + `<div class="section" style="gap:12px">
       ${S.sessions.length ? '' : `<p class="card muted" style="margin:0;line-height:1.5">${t('noSessions')}</p>`}
-      <div class="card">${monthGrid(S.calMonth, S.sessions, day, S.lang)}</div>
-      <p class="eyebrow" style="margin:4px 2px 0">${fmtDate(day, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-      ${cards || `<p class="muted" style="margin:0 4px">${t('noDay')}</p>`}
+      <div class="cal-layout">
+        <div class="card cal-card">${monthGrid(S.calMonth, S.sessions, day, S.lang)}</div>
+        <div class="stack cal-day" style="gap:12px">
+          <p class="eyebrow" style="margin:4px 2px 0">${fmtDate(day, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+          ${cards || `<p class="muted" style="margin:0 4px">${t('noDay')}</p>`}</div></div>
       <div class="card stack" style="margin-top:6px"><strong>${t('myProg')}</strong>
         ${names.length ? `<select class="input" data-progex aria-label="${t('myProg')}">${names.map((n) => `<option ${n === S.progEx ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>${progressChart(prog.points, prog.unit, S.lang)}`
           : `<p class="muted" style="margin:0">${t('noLoads')}</p>`}</div>

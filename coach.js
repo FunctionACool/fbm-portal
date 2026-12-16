@@ -1,8 +1,8 @@
 // Panneau coach · Functional Body Method (mobile d'abord, français)
-import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612151711';
-import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612151711';
-import { monthGrid, groupSets, progression, progressChart, exerciseNames, fmtW, COMMON_LIFTS } from './calendar.js?v=202612151711';
-import { BOOKING_URL } from './config.js?v=202612151711';
+import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612152150';
+import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612152150';
+import { monthGrid, groupSets, progression, progressChart, exerciseNames, fmtW, COMMON_LIFTS } from './calendar.js?v=202612152150';
+import { BOOKING_URL } from './config.js?v=202612152150';
 
 const el = document.getElementById('app');
 const dlg = document.getElementById('dlg');
@@ -152,7 +152,7 @@ function installCard() {
   if (standalone()) return '';
   const how = isIOS ? 'Touchez Partager, puis « Sur l’écran d’accueil ».'
     : installEvt ? 'Votre panneau s’ouvrira en plein écran, comme une vraie app.' : 'Menu ⋮ du navigateur, puis « Installer l’application » ou « Ajouter à l’écran d’accueil ».';
-  return `<div class="section"><div class="card stack" style="gap:8px"><strong>Installer l’app sur votre téléphone</strong>
+  return `<div class="section install-card"><div class="card stack" style="gap:8px"><strong>Installer l’app sur votre téléphone</strong>
     <p class="small muted" style="margin:0;line-height:1.5">${how}</p>
     ${!isIOS && installEvt ? '<button class="btn small" id="b-install" style="align-self:flex-start">Installer</button>' : ''}</div></div>`;
 }
@@ -994,11 +994,14 @@ function cSessions() {
   if (!S.progEx || !names.includes(S.progEx)) S.progEx = names[0] || '';
   const prog = S.progEx ? progression(S.progEx, S.ssets, S.sessions) : { points: [] };
   return `${S.needMig6 ? '<p class="msg err">Action requise : exécutez le SQL « migration-006 » dans Supabase pour activer l’heure et les charges.</p>' : ''}
-    <div class="card">${monthGrid(S.calMonth, S.sessions, day)}</div>
-    <div class="row" style="gap:8px;flex-wrap:nowrap"><button class="btn" data-sedit="new" style="flex:1">+ Séance le ${fmtDate(day, { day: 'numeric', month: 'short' })}</button></div>
-    ${next ? `<p class="small muted" style="margin:0 4px">Prochaine séance : <strong style="color:var(--ink)">${fmtDate(next.session_date, { weekday: 'long', day: 'numeric', month: 'long' })}${next.start_time ? ` à ${hhmm(next.start_time)}` : ''}</strong></p>` : ''}
-    <p class="eyebrow" style="margin:6px 2px 0">${fmtDate(day, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-    ${list.length ? list.map((x) => sessionCard(x, true)).join('') : '<p class="muted" style="margin:0 4px">Aucune séance ce jour-là.</p>'}
+    <div class="cal-layout">
+      <div class="stack" style="gap:12px">
+        <div class="card cal-card">${monthGrid(S.calMonth, S.sessions, day)}</div>
+        <div class="row" style="gap:8px;flex-wrap:nowrap"><button class="btn" data-sedit="new" style="flex:1">+ Séance le ${fmtDate(day, { day: 'numeric', month: 'short' })}</button></div>
+        ${next ? `<p class="small muted" style="margin:0 4px">Prochaine séance : <strong style="color:var(--ink)">${fmtDate(next.session_date, { weekday: 'long', day: 'numeric', month: 'long' })}${next.start_time ? ` à ${hhmm(next.start_time)}` : ''}</strong></p>` : ''}</div>
+      <div class="stack cal-day" style="gap:12px">
+        <p class="eyebrow" style="margin:6px 2px 0">${fmtDate(day, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+        ${list.length ? list.map((x) => sessionCard(x, true)).join('') : '<p class="muted" style="margin:0 4px">Aucune séance ce jour-là.</p>'}</div></div>
     <div class="card stack" style="margin-top:8px">
       <strong>Progression des charges</strong>
       ${names.length ? `<select class="input" data-progex aria-label="Exercice">${names.map((n) => `<option ${n === S.progEx ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
