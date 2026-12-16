@@ -1,8 +1,8 @@
 // Panneau coach · Functional Body Method (mobile d'abord, français)
-import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612152150';
-import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612152150';
-import { monthGrid, groupSets, progression, progressChart, exerciseNames, fmtW, COMMON_LIFTS } from './calendar.js?v=202612152150';
-import { BOOKING_URL } from './config.js?v=202612152150';
+import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612152205';
+import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612152205';
+import { monthGrid, groupSets, progression, perfPanel, fmtMetric, exerciseNames, fmtW, COMMON_LIFTS } from './calendar.js?v=202612152205';
+import { BOOKING_URL } from './config.js?v=202612152205';
 
 const el = document.getElementById('app');
 const dlg = document.getElementById('dlg');
@@ -15,7 +15,7 @@ const S = {
   clients: [], invites: [], exercises: [], recent: [], activeCount: {},
   selected: null, assignments: [], logs: [], notes: [], sessions: [],
   q: '', msg: '', err: false,
-  ssets: [], allSetNames: [], calMonth: null, calDay: null, sedit: null, progEx: '',
+  ssets: [], allSetNames: [], calMonth: null, calDay: null, sedit: null, progEx: '', exnotes: [], pMetric: 'top', lifts: [], needMig7: false, liftQ: '', liftEdit: null,
   workouts: [], allPlans: [], weekWk: 0, wlib: 'workouts', wedit: null, cplans: [], cwsessions: [],
 };
 const two = (n) => String(n).padStart(2, '0');
@@ -56,6 +56,8 @@ async function loadBase() {
   S.needMig5 = (wk.data || []).length > 0 && !('client_id' in wk.data[0]);
   S.workouts = (wk.data || []).filter((x) => !x.client_id); S.allPlans = pl.data || []; S.weekWk = ws.count || 0;
   S.wkMissing = !!wk.error;
+  const lf = await sb.from('lifts').select('*').order('name');
+  S.needMig7 = !!lf.error; S.lifts = lf.data || [];
   const [c, i, e, r, a] = await Promise.all([
     sb.from('profiles').select('*').eq('is_coach', false).order('full_name'),
     sb.from('invites').select('*').eq('is_coach', false).order('created_at', { ascending: false }),
@@ -94,6 +96,8 @@ async function loadClient(id) {
   const ss = await sb.from('session_sets').select('*').eq('client_id', id).order('sort').order('set_no');
   S.needMig6 = !!ss.error || (S.sessions.length > 0 && !('start_time' in S.sessions[0]));
   S.ssets = ss.data || [];
+  const xn = await sb.from('session_exercise_notes').select('*').eq('client_id', id);
+  S.exnotes = xn.error ? [] : (xn.data || []);
   render();
 }
 
@@ -296,6 +300,7 @@ function viewLibrary() {
       <span class="avatar" style="background:${e.video_path ? 'var(--blue)' : 'var(--line)'};color:${e.video_path ? '#fff' : 'var(--muted)'}">▶</span>
       <span style="flex:1;min-width:0"><strong>${esc(e.name_fr)}</strong><br><span class="small muted">${esc(e.default_dose || '—')} · ${e.video_path ? 'vidéo' : 'pas de vidéo'}</span></span><span aria-hidden="true">›</span></button>`).join('');
   if (S.wlib === 'workouts') return viewWorkoutsLib();
+  if (S.wlib === 'lifts') return viewLifts();
   return header('Bibliothèque', `${S.workouts.length} entraînement${S.workouts.length > 1 ? 's' : ''} · ${S.exercises.length} exercice${S.exercises.length > 1 ? 's' : ''}`)
     + `<div class="section">${msgBox()}${libSeg()}
         <button class="btn" data-edit="new">+ Nouvel exercice</button>
@@ -331,9 +336,9 @@ function trackNav() {
 function render() {
   trackNav();
   const v = { dash: viewDash, clients: viewClients, client: viewClient, library: viewLibrary, wbuild: viewBuilder, sedit: viewSessionEditor }[S.view] || viewDash;
-  const qFocus = document.activeElement?.id === 'q';
+  const fid = ['q', 'lq'].includes(document.activeElement?.id) ? document.activeElement.id : null;
   el.innerHTML = `<div class="app coach-app"><div class="with-tabbar">${v()}</div>${tabBar()}</div>`;
-  if (qFocus) { const q = el.querySelector('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+  if (fid) { const q = el.querySelector('#' + fid); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
 }
 
 // ---------------- Dialogues ----------------
@@ -607,6 +612,7 @@ el.addEventListener('submit', async (ev) => {
     return loadClient(S.selected);
   }
   if (f.id === 'f-sedit') { await saveSession(); if (btn) btn.disabled = false; return; }
+  if (f.id === 'f-lift' || f.id === 'f-liftedit') { await saveLift(f); if (btn) btn.disabled = false; return; }
   if (f.id === 'f-session') {
     const { error } = await sb.from('sessions').insert({
       client_id: S.selected, session_date: val('#s-date'), service: val('#s-service'), summary: val('#s-sum'),
@@ -742,7 +748,8 @@ const rowSec = (it) => (parseInt(it.m, 10) || 0) * 60 + (parseInt(it.s, 10) || 0
 function libSeg() {
   return `<div class="segbtns" role="group" aria-label="Bibliothèque">
     <button data-wlib="workouts" aria-pressed="${S.wlib === 'workouts'}">Entraînements</button>
-    <button data-wlib="exercises" aria-pressed="${S.wlib !== 'workouts'}">Exercices</button></div>`;
+    <button data-wlib="exercises" aria-pressed="${S.wlib === 'exercises'}">Exercices</button>
+    <button data-wlib="lifts" aria-pressed="${S.wlib === 'lifts'}">Répertoire</button></div>`;
 }
 
 function viewWorkoutsLib() {
@@ -971,10 +978,23 @@ function cWorkouts(c) {
 function sessionsOfDay(day) { return S.sessions.filter((x) => x.session_date === day).sort((a, b) => String(a.start_time || '').localeCompare(String(b.start_time || ''))); }
 const hhmm = (t) => (t ? String(t).slice(0, 5).replace(':', ' h ') : '');
 
+// Exercices d'une séance : séries + notes (une note peut exister sans série)
+function sessionGroups(sid) {
+  const groups = groupSets(S.ssets.filter((s) => s.session_id === sid)).map((g) => ({ ...g, notes: [] }));
+  S.exnotes.filter((n) => n.session_id === sid).forEach((n) => {
+    let g = groups.find((x) => x.exercise.trim().toLowerCase() === n.exercise.trim().toLowerCase());
+    if (!g) { g = { exercise: n.exercise, unit: 'lb', sets: [], notes: [] }; groups.push(g); }
+    g.notes.push(n);
+  });
+  return groups;
+}
+const noteLine = (n) => `<p class="exnote-v${n.private ? ' priv' : ''}">${n.private ? '<span class="lock" title="Note privée : visible par vous seulement">🔒</span>' : ''}${esc(n.note)}</p>`;
+
 function sessionCard(x, editable) {
-  const groups = groupSets(S.ssets.filter((s) => s.session_id === x.id));
+  const groups = sessionGroups(x.id);
   const loads = groups.map((g) => `<div class="stack" style="gap:6px"><strong style="font-size:15px">${esc(g.exercise)}</strong>
-      <div class="setline">${g.sets.map((s) => `<span class="setpill">S${s.set_no} · ${fmtW(s.weight)} ${s.unit}${s.reps !== null && s.reps !== undefined ? ` × ${s.reps}` : ''}</span>`).join('')}</div></div>`).join('');
+      ${g.sets.length ? `<div class="setline">${g.sets.map((s) => `<span class="setpill">S${s.set_no} · ${fmtW(s.weight)} ${s.unit}${s.reps !== null && s.reps !== undefined ? ` × ${s.reps}` : ''}</span>`).join('')}</div>` : ''}
+      ${g.notes.map(noteLine).join('')}</div>`).join('');
   return `<article class="card stack" style="gap:10px">
       <div class="row"><strong style="font:600 17px Saira,sans-serif">${esc(x.service || 'Séance')}</strong>
         <span class="small muted">${fmtDate(x.session_date, { weekday: 'short', day: 'numeric', month: 'short' })}${x.start_time ? ` · ${hhmm(x.start_time)}` : ''}</span></div>
@@ -1002,19 +1022,33 @@ function cSessions() {
       <div class="stack cal-day" style="gap:12px">
         <p class="eyebrow" style="margin:6px 2px 0">${fmtDate(day, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
         ${list.length ? list.map((x) => sessionCard(x, true)).join('') : '<p class="muted" style="margin:0 4px">Aucune séance ce jour-là.</p>'}</div></div>
-    <div class="card stack" style="margin-top:8px">
-      <strong>Progression des charges</strong>
-      ${names.length ? `<select class="input" data-progex aria-label="Exercice">${names.map((n) => `<option ${n === S.progEx ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
-        ${progressChart(prog.points, prog.unit)}
-        ${prog.points.length ? `<div class="list-card" style="margin:0 -16px">${[...prog.points].reverse().slice(0, 8).map((p) => `<div class="lrow" style="cursor:default"><span style="flex:1">${fmtDate(p.date, { day: 'numeric', month: 'short', year: 'numeric' })}</span><strong>${fmtW(p.w)} ${prog.unit}${p.reps ? ` × ${p.reps}` : ''}</strong></div>`).join('')}</div>` : ''}`
-        : '<p class="muted" style="margin:0">Notez des charges dans une séance (exercice, séries, poids, répétitions) pour voir la courbe ici.</p>'}
+    ${perfCard(names, prog)}`;
+}
+
+function perfCard(names, prog) {
+  if (!names.length) return `<div class="card stack" style="margin-top:8px"><strong>Performance par exercice</strong>
+      <p class="muted" style="margin:0">Notez des charges dans une séance (exercice, séries, poids, répétitions) pour voir le graphique ici.</p></div>`;
+  const m = S.pMetric;
+  const unitOf = (k) => (k === 'totalReps' ? '' : prog.unit);
+  const notesOf = (sid) => S.exnotes.filter((n) => n.session_id === sid && n.exercise.trim().toLowerCase() === S.progEx.trim().toLowerCase());
+  const hist = [...prog.points].reverse().map((p) => `<div class="phist">
+      <span class="d">${fmtDate(p.date, { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+      <span>${p.top !== null ? `<strong>${fmtW(p.top)} ${prog.unit}</strong>${p.reps ? ` × ${p.reps}` : ''}` : '—'}</span>
+      <span class="small muted">1RM ${fmtMetric(p.e1rm, 'e1rm')} · Vol ${fmtMetric(p.vol, 'vol')} · ${p.sets} série${p.sets > 1 ? 's' : ''}</span>
+      ${notesOf(p.sid).map(noteLine).join('')}</div>`).join('');
+  return `<div class="card stack perf" style="margin-top:8px">
+      <div class="row"><strong>Performance par exercice</strong><span class="small muted">${prog.points.length} séance${prog.points.length > 1 ? 's' : ''}</span></div>
+      <div class="field" style="margin:0"><label for="progex">Exercice</label>
+        <select class="input" id="progex" data-progex>${names.map((n) => `<option ${n === S.progEx ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
+      ${perfPanel(prog, m)}
+      ${hist ? `<details class="phist-wrap" open><summary>Historique détaillé</summary>${hist}</details>` : ''}
     </div>`;
 }
 
 // ---------- Éditeur de séance ----------
 let setKey = 0;
 const blankSet = (prev) => ({ _k: ++setKey, weight: prev?.weight ?? '', reps: prev?.reps ?? '' });
-const blankEx = (name = '') => ({ _k: ++setKey, exercise: name, unit: S.lastUnit || 'lb', sets: [blankSet()] });
+const blankEx = (name = '') => ({ _k: ++setKey, exercise: name, unit: S.lastUnit || 'lb', sets: [blankSet()], note: '', pnote: '' });
 
 function openSessionEditor(id) {
   const day = S.calDay || localDate();
@@ -1023,10 +1057,12 @@ function openSessionEditor(id) {
     S.sedit = { id: null, date: day, time: '', service: SERVICES.includes(lastSvc) ? lastSvc : SERVICES[0], summary: '', exercises: [] };
   } else {
     const x = S.sessions.find((s) => s.id === id);
-    const groups = groupSets(S.ssets.filter((s) => s.session_id === id));
+    const groups = sessionGroups(id);
     S.sedit = {
       id, date: x.session_date, time: x.start_time ? String(x.start_time).slice(0, 5) : '', service: x.service || SERVICES[0], summary: x.summary || '',
-      exercises: groups.map((g) => ({ _k: ++setKey, exercise: g.exercise, unit: g.unit, sets: g.sets.map((s) => ({ _k: ++setKey, weight: s.weight === null ? '' : String(Number(s.weight)), reps: s.reps === null ? '' : String(s.reps) })) })),
+      exercises: groups.map((g) => ({ _k: ++setKey, exercise: g.exercise, unit: g.unit,
+        sets: g.sets.length ? g.sets.map((s) => ({ _k: ++setKey, weight: s.weight === null ? '' : String(Number(s.weight)), reps: s.reps === null ? '' : String(s.reps) })) : [blankSet()],
+        note: g.notes.filter((n) => !n.private).map((n) => n.note).join('\n'), pnote: g.notes.filter((n) => n.private).map((n) => n.note).join('\n') })),
     };
   }
   S.view = 'sedit'; S.msg = ''; window.scrollTo(0, 0); render();
@@ -1047,11 +1083,11 @@ function viewSessionEditor() {
   const e = S.sedit; if (!e) { S.view = 'client'; return viewClient(); }
   const c = S.clients.find((x) => x.id === S.selected);
   const opts = SERVICES.map((s) => `<option ${s === e.service ? 'selected' : ''}>${s}</option>`).join('');
-  const sugg = [...new Set([...exerciseNames(S.allSetNames || []), ...S.exercises.map((x) => x.name_fr), ...COMMON_LIFTS])];
   const exs = e.exercises.map((x, i) => `<div class="card stack" style="gap:10px">
       <div class="row" style="flex-wrap:nowrap;gap:8px">
         <label for="sx-${x._k}" style="position:absolute;left:-9999px">Exercice</label>
-        <input class="input" id="sx-${x._k}" list="lifts" data-sx="${i}:exercise" value="${esc(x.exercise)}" placeholder="Exercice (ex. Press de banca)" style="height:48px;flex:1">
+        <div class="combo"><input class="input" id="sx-${x._k}" data-sx="${i}:exercise" value="${esc(x.exercise)}" placeholder="Choisir ou écrire un exercice" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="sug-${i}" aria-expanded="false" style="height:48px">
+          <div class="lsug" id="sug-${i}" role="listbox" aria-label="Exercices du répertoire"></div></div>
         <button type="button" class="btn danger small" data-sxdel="${i}" aria-label="Retirer l’exercice" style="width:44px;padding:0">✕</button></div>
       <div id="hint-${i}">${lastTimeHint(x.exercise)}</div>
       <div class="row" style="justify-content:flex-start;gap:8px"><span class="small muted">Unité</span>
@@ -1062,17 +1098,21 @@ function viewSessionEditor() {
           <input class="input" inputmode="numeric" data-ss="${i}:${j}:reps" value="${esc(s.reps)}" aria-label="Répétitions série ${j + 1}" placeholder="0">
           <button type="button" class="cdel" data-ssdel="${i}:${j}" aria-label="Retirer la série ${j + 1}">✕</button>`).join('')}</div>
       <button type="button" class="btn outline small" data-ssadd="${i}">+ Série</button>
+      <div class="field" style="margin:0"><label for="sn-${x._k}">Note sur l’exercice <span class="muted" style="font-weight:400">· visible par le client</span></label>
+        <textarea class="input exnote" id="sn-${x._k}" data-sx="${i}:note" rows="2" placeholder="Technique, sensation, consigne pour la prochaine fois…">${esc(x.note || '')}</textarea></div>
+      <div class="field" style="margin:0"><label for="sp-${x._k}">🔒 Note privée <span class="muted" style="font-weight:400">· vous seulement</span></label>
+        <textarea class="input exnote priv" id="sp-${x._k}" data-sx="${i}:pnote" rows="2" placeholder="Compensation, douleur, idée de progression…">${esc(x.pnote || '')}</textarea></div>
     </div>`).join('');
   return header(e.id ? 'Modifier la séance' : 'Nouvelle séance', esc(c?.full_name || ''), true)
     + `<form id="f-sedit" class="section" style="gap:12px;padding-bottom:30px">${msgBox()}
-      <datalist id="lifts">${sugg.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
       <div class="card stack">
         <div class="grid2s"><div class="field"><label for="se-date">Date</label><input class="input" id="se-date" type="date" data-se="date" value="${e.date}" required></div>
           <div class="field"><label for="se-time">Heure</label><input class="input" id="se-time" type="time" data-se="time" value="${e.time}"></div></div>
         <div class="field"><label for="se-service">Service</label><select class="input" id="se-service" data-se="service">${opts}</select></div>
         <div class="field"><label for="se-sum">Résumé (visible par le client)</label><textarea class="input" id="se-sum" data-se="summary" placeholder="Zones travaillées, observations, recommandations…">${esc(e.summary)}</textarea></div>
       </div>
-      <div class="row" style="padding:2px"><strong style="font:600 13px Saira,sans-serif;letter-spacing:.14em;text-transform:uppercase">Charges</strong><span class="small muted">visibles par le client</span></div>
+      <div class="row" style="padding:2px"><strong style="font:600 13px Saira,sans-serif;letter-spacing:.14em;text-transform:uppercase">Charges</strong><span class="small muted">visibles par le client, sauf notes privées</span></div>
+      ${S.needMig7 ? '<p class="msg err">Exécutez le SQL « migration-007 » dans Supabase pour activer le répertoire d’exercices et les notes par exercice.</p>' : ''}
       ${exs || '<p class="muted" style="margin:0 4px">Ajoutez les exercices faits pendant la séance avec leurs séries.</p>'}
       <button type="button" class="btn outline" data-sxadd>+ Exercice</button>
       <button type="submit" class="btn">Enregistrer la séance</button>
@@ -1095,6 +1135,15 @@ async function saveSession() {
     rows.push({ session_id: id, client_id: S.selected, sort: i, exercise: x.exercise.trim(), set_no: j + 1, unit: x.unit, weight: w === '' || isNaN(+w) ? null : +w, reps: r === '' || isNaN(+r) ? null : Math.round(+r) });
   }));
   if (rows.length) { const r2 = await sb.from('session_sets').insert(rows); if (r2.error) return flash(`Erreur charges : ${r2.error.message}`, true); }
+  if (!S.needMig7) {
+    await sb.from('session_exercise_notes').delete().eq('session_id', id);
+    const nrows = [];
+    e.exercises.filter((x) => x.exercise.trim()).forEach((x) => {
+      if ((x.note || '').trim()) nrows.push({ session_id: id, client_id: S.selected, exercise: x.exercise.trim(), note: x.note.trim(), private: false });
+      if ((x.pnote || '').trim()) nrows.push({ session_id: id, client_id: S.selected, exercise: x.exercise.trim(), note: x.pnote.trim(), private: true });
+    });
+    if (nrows.length) { const r3 = await sb.from('session_exercise_notes').insert(nrows); if (r3.error) return flash(`Erreur notes : ${r3.error.message}`, true); }
+  }
   S.lastUnit = e.exercises[e.exercises.length - 1]?.unit || S.lastUnit;
   S.calDay = e.date; const d = new Date(+e.date.slice(0, 4), +e.date.slice(5, 7) - 1, 1); S.calMonth = d;
   S.sedit = null; S.view = 'client'; S.ctab = 'sessions';
@@ -1107,7 +1156,11 @@ function sessionEditorClick(b) {
   if (b.dataset.calNav) { S.calMonth = new Date(S.calMonth.getFullYear(), S.calMonth.getMonth() + +b.dataset.calNav, 1); render(); return true; }
   if (b.dataset.calDay) { S.calDay = b.dataset.calDay; render(); return true; }
   if (b.dataset.sedit) { openSessionEditor(b.dataset.sedit); return true; }
+  if (b.dataset.pmetric) { S.pMetric = b.dataset.pmetric; render(); return true; }
+  if (liftsClick(b)) return true;
   if (!e) return false;
+  if (b.dataset.pick !== undefined) { e.exercises[+b.dataset.pick].exercise = b.dataset.name; render(); el.querySelector(`[data-ss="${b.dataset.pick}:0:weight"]`)?.focus(); return true; }
+  if (b.dataset.liftadd !== undefined) { addLiftFromEditor(+b.dataset.liftadd); return true; }
   if (b.hasAttribute('data-sxadd')) { e.exercises.push(blankEx()); render(); const ins = el.querySelectorAll('[data-sx$=":exercise"]'); ins[ins.length - 1]?.focus(); return true; }
   if (b.dataset.sxdel !== undefined) { e.exercises.splice(+b.dataset.sxdel, 1); render(); return true; }
   if (b.dataset.ssadd !== undefined) { const x = e.exercises[+b.dataset.ssadd]; x.sets.push(blankSet(x.sets[x.sets.length - 1])); render(); return true; }
@@ -1129,13 +1182,142 @@ function sessionEditorClick(b) {
 function sessionEditorInput(t) {
   const e = S.sedit;
   if (t.dataset.progex !== undefined && t.tagName === 'SELECT') { S.progEx = t.value; render(); return true; }
+  if (t.id === 'lq') { S.liftQ = t.value; render(); return true; }
   if (!e) return false;
   if (t.dataset.se) { e[t.dataset.se] = t.value; return true; }
   if (t.dataset.sx) {
-    const [i] = t.dataset.sx.split(':'); e.exercises[+i].exercise = t.value;
+    const [i, k] = t.dataset.sx.split(':');
+    if (k === 'note' || k === 'pnote') { e.exercises[+i][k] = t.value; return true; }
+    e.exercises[+i].exercise = t.value;
     const h = el.querySelector(`#hint-${i}`); if (h) h.innerHTML = lastTimeHint(t.value);
+    showSug(+i);
     return true;
   }
   if (t.dataset.ss) { const [i, j, k] = t.dataset.ss.split(':'); e.exercises[+i].sets[+j][k] = t.value; return true; }
   return false;
+}
+
+// =====================================================================
+// Répertoire d'exercices (coach seulement) + choix dans l'éditeur
+// =====================================================================
+
+const LIFT_CATS = ['Poussée', 'Tirage', 'Jambes', 'Tronc', 'Mobilité', 'Autre'];
+const fold = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+
+function liftNames() {
+  const reg = S.lifts.map((l) => l.name);
+  return [...new Set([...exerciseNames(S.ssets), ...(reg.length ? reg : COMMON_LIFTS)])];
+}
+
+function showSug(i) {
+  const box = el.querySelector(`#sug-${i}`); const inp = el.querySelector(`[data-sx="${i}:exercise"]`);
+  if (!box || !inp) return;
+  const q = fold(inp.value);
+  const all = liftNames();
+  const recent = new Set(exerciseNames(S.ssets).map(fold));
+  const hits = all.filter((n) => !q || fold(n).includes(q))
+    .sort((a, b) => (q ? (fold(b).startsWith(q) - fold(a).startsWith(q)) : 0) || (recent.has(fold(b)) - recent.has(fold(a))) || a.localeCompare(b, 'fr'))
+    .slice(0, 8);
+  const exact = S.lifts.some((l) => fold(l.name) === q) || (!S.lifts.length && all.some((n) => fold(n) === q));
+  const add = inp.value.trim() && !exact && !S.needMig7
+    ? `<button type="button" class="lsug-add" data-liftadd="${i}">＋ Ajouter « ${esc(inp.value.trim())} » au répertoire</button>` : '';
+  if (exact && hits.length === 1) { box.innerHTML = ''; inp.setAttribute('aria-expanded', 'false'); return; }
+  box.innerHTML = hits.map((n) => `<button type="button" role="option" data-pick="${i}" data-name="${esc(n)}">${recent.has(fold(n)) ? '<i class="rdot" title="Déjà fait par ce client"></i>' : ''}${esc(n)}</button>`).join('')
+    + (hits.length ? '' : `<p class="small muted" style="margin:6px 10px">Aucun exercice trouvé.</p>`) + add;
+  inp.setAttribute('aria-expanded', 'true');
+}
+const hideSug = () => el.querySelectorAll('.lsug').forEach((b) => { b.innerHTML = ''; });
+
+el.addEventListener('focusin', (ev) => {
+  const t = ev.target;
+  if (t.closest?.('.lsug')) return;
+  hideSug();
+  if (S.view === 'sedit' && t.dataset?.sx?.endsWith(':exercise')) showSug(+t.dataset.sx.split(':')[0]);
+});
+el.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && el.querySelector('.lsug button')) hideSug(); });
+document.addEventListener('click', (ev) => { if (S.view === 'sedit' && !ev.target.closest('.combo')) hideSug(); });
+
+async function addLiftFromEditor(i) {
+  const e = S.sedit; const name = e.exercises[i].exercise.trim().replace(/\s+/g, ' ');
+  if (!name) return;
+  const { data, error } = await sb.from('lifts').insert({ name, category: '' }).select().single();
+  if (error && !/duplicate|unique/i.test(error.message)) return flash(`Erreur : ${error.message}`, true);
+  if (data) S.lifts = [...S.lifts, data].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  e.exercises[i].exercise = name;
+  S.msg = `« ${name} » ajouté au répertoire.`; S.err = false;
+  render(); el.querySelector(`[data-ss="${i}:0:weight"]`)?.focus();
+}
+
+function viewLifts() {
+  const q = fold(S.liftQ);
+  const list = S.lifts.filter((l) => !q || fold(l.name).includes(q));
+  const cats = [...LIFT_CATS, ''];
+  const row = (l) => S.liftEdit === l.id
+    ? `<form id="f-liftedit" data-id="${l.id}" class="lrow lift-edit" style="cursor:default;flex-wrap:wrap;gap:8px">
+        <input class="input" name="name" value="${esc(l.name)}" aria-label="Nom" required maxlength="120" style="flex:1 1 200px">
+        <select class="input" name="category" aria-label="Catégorie" style="flex:0 1 150px">${cats.map((c) => `<option value="${c}" ${c === l.category ? 'selected' : ''}>${c || 'Sans catégorie'}</option>`).join('')}</select>
+        <div class="row" style="gap:6px;flex:1 1 100%;justify-content:flex-end">
+          <button type="button" class="btn danger small" data-liftdel="${l.id}">Supprimer</button>
+          <button type="button" class="btn outline small" data-liftcancel>Annuler</button>
+          <button type="submit" class="btn small">Enregistrer</button></div>
+        <p class="small muted" style="margin:0;flex:1 1 100%">Renommer met aussi à jour l’historique des charges de tous vos clients.</p></form>`
+    : `<button class="lrow" data-liftedit="${l.id}"><span style="flex:1;min-width:0"><strong>${esc(l.name)}</strong></span><span class="small muted">Modifier</span></button>`;
+  const groups = cats.map((c) => {
+    const items = list.filter((l) => (LIFT_CATS.includes(l.category) ? l.category : '') === c);
+    return items.length ? `<p class="eyebrow" style="margin:10px 2px 0">${c || 'Sans catégorie'} · ${items.length}</p><div class="card list-card">${items.map(row).join('')}</div>` : '';
+  }).join('');
+  return header('Bibliothèque', `Répertoire · ${S.lifts.length} exercice${S.lifts.length > 1 ? 's' : ''}`)
+    + `<div class="section">${msgBox()}${libSeg()}
+      ${S.needMig7 ? '<p class="msg err">Action requise : exécutez le SQL « migration-007 » dans Supabase pour activer le répertoire.</p>' : ''}
+      <p class="small muted" style="margin:0 2px">🔒 Visible par vous seulement. Ces noms apparaissent quand vous notez les charges d’une séance, pour garder les mêmes noms et des graphiques justes.</p>
+      <form id="f-lift" class="card stack" style="gap:10px">
+        <div class="lift-add"><input class="input" name="name" placeholder="Nouvel exercice (ex. Hack squat)" aria-label="Nouvel exercice" required maxlength="120">
+          <select class="input" name="category" aria-label="Catégorie">${cats.map((c) => `<option value="${c}">${c || 'Catégorie…'}</option>`).join('')}</select>
+          <button class="btn" type="submit">Ajouter</button></div></form>
+      <input class="input" id="lq" data-liftq type="search" value="${esc(S.liftQ)}" placeholder="Rechercher dans le répertoire" aria-label="Rechercher">
+      ${groups || `<p class="muted" style="margin:4px 2px">${S.lifts.length ? 'Aucun résultat.' : 'Le répertoire est vide.'}</p>`}
+    </div>`;
+}
+
+function liftsClick(b) {
+  if (b.dataset.liftedit) { S.liftEdit = b.dataset.liftedit; render(); el.querySelector('#f-liftedit input')?.focus(); return true; }
+  if (b.hasAttribute('data-liftcancel')) { S.liftEdit = null; render(); return true; }
+  if (b.dataset.liftdel) {
+    const l = S.lifts.find((x) => x.id === b.dataset.liftdel);
+    if (!l || !confirm(`Retirer « ${l.name} » du répertoire ? L’historique des charges est conservé.`)) return true;
+    sb.from('lifts').delete().eq('id', l.id).then(({ error }) => {
+      if (error) return flash(`Erreur : ${error.message}`, true);
+      S.lifts = S.lifts.filter((x) => x.id !== l.id); S.liftEdit = null; S.msg = 'Exercice retiré du répertoire.'; S.err = false; render();
+    });
+    return true;
+  }
+  return false;
+}
+
+async function saveLift(f) {
+  const name = f.name.value.trim().replace(/\s+/g, ' '); const category = f.category.value;
+  if (!name) return;
+  const dup = S.lifts.find((l) => fold(l.name) === fold(name) && l.id !== f.dataset.id);
+  if (dup) return flash(`« ${dup.name} » existe déjà dans le répertoire.`, true);
+  if (f.id === 'f-lift') {
+    const { data, error } = await sb.from('lifts').insert({ name, category }).select().single();
+    if (error) return flash(/lifts/.test(error.message) && /exist|schema/.test(error.message) ? 'Exécutez d’abord le SQL « migration-007 » dans Supabase.' : `Erreur : ${error.message}`, true);
+    S.lifts = [...S.lifts, data].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+    S.msg = `« ${name} » ajouté.`; S.err = false; S.liftQ = '';
+  } else {
+    const old = S.lifts.find((l) => l.id === f.dataset.id);
+    const { error } = await sb.from('lifts').update({ name, category }).eq('id', old.id);
+    if (error) return flash(`Erreur : ${error.message}`, true);
+    if (old.name !== name) {
+      await sb.from('session_sets').update({ exercise: name }).eq('exercise', old.name);
+      await sb.from('session_exercise_notes').update({ exercise: name }).eq('exercise', old.name);
+      S.ssets.forEach((x) => { if (x.exercise === old.name) x.exercise = name; });
+      S.exnotes.forEach((x) => { if (x.exercise === old.name) x.exercise = name; });
+      if (S.progEx === old.name) S.progEx = name;
+    }
+    Object.assign(old, { name, category });
+    S.lifts.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+    S.liftEdit = null; S.msg = 'Exercice mis à jour.'; S.err = false;
+  }
+  render();
 }

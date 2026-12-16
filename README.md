@@ -44,6 +44,10 @@ En **SQL Editor → New query**, pega `supabase/migration-005-entrainements-par-
 ### 1f. Calendario y cargas (migración 006)
 En **SQL Editor → New query**, pega `supabase/migration-006-calendrier-charges.sql` y pulsa **Run**. Añade la hora de las sesiones y las series (peso × repeticiones) por ejercicio.
 
+### 1g. Repertorio de ejercicios y notas por ejercicio
+
+En **SQL Editor → New query**, pega `supabase/migration-007-repertoire-notes.sql` y pulsa **Run**. Crea tu repertorio privado de ejercicios (Biblioteca → Répertoire, solo tú lo ves) y las notas por ejercicio en cada sesión (pública para el cliente o privada).
+
 ### 2. Publicar (GitHub Pages)
 1. Sube estos archivos a un repositorio (p. ej. `FunctionACool/fbm-portal`).
 2. **Settings → Pages**: Source = *Deploy from a branch*, rama `main`, carpeta `/ (root)`.

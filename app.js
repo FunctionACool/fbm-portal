@@ -1,9 +1,9 @@
 // Portail client · Functional Body Method
-import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612152150';
-import { BOOKING_URL } from './config.js?v=202612152150';
-import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612152150';
-import { monthGrid, groupSets, progression, progressChart, exerciseNames, fmtW } from './calendar.js?v=202612152150';
-import { startPsy } from './psy.js?v=202612152150';
+import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612152205';
+import { BOOKING_URL } from './config.js?v=202612152205';
+import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612152205';
+import { monthGrid, groupSets, progression, perfPanel, exerciseNames, fmtW } from './calendar.js?v=202612152205';
+import { startPsy } from './psy.js?v=202612152205';
 
 // Fond de l'écran de connexion : « Flux » animé par défaut.
 // Aperçus possibles : ?fond=psy, ?fond=iris, ?fond=photo.
@@ -90,7 +90,7 @@ const el = document.getElementById('app');
 const S = {
   lang: localStorage.getItem('fbm-lang') || (navigator.language.startsWith('en') ? 'en' : 'fr'),
   user: null, profile: null, items: [], logs: {}, email: '', mode: 'login', recovery: false, showPw: false, msg: '', err: false,
-  pain: {}, videoUrls: {}, ssets: [], calMonth: null, calDay: null, progEx: '', cws: [], wsessions: [], tab: 'exos', notes: [], sessions: [], logs30: [],
+  pain: {}, videoUrls: {}, ssets: [], exnotes: [], pMetric: 'top', calMonth: null, calDay: null, progEx: '', cws: [], wsessions: [], tab: 'exos', notes: [], sessions: [], logs30: [],
 };
 const t = (k, ...a) => { const v = T[S.lang][k]; return typeof v === 'function' ? v(...a) : v; };
 
@@ -268,13 +268,19 @@ function tabSessions() {
   const day = S.calDay;
   const list = S.sessions.filter((x) => x.session_date === day).sort((a, b) => String(a.start_time || '').localeCompare(String(b.start_time || '')));
   const cards = list.map((x) => {
-    const groups = groupSets(S.ssets.filter((st) => st.session_id === x.id));
+    const groups = groupSets(S.ssets.filter((st) => st.session_id === x.id)).map((g) => ({ ...g, notes: [] }));
+    S.exnotes.filter((n) => n.session_id === x.id).forEach((n) => {
+      let g = groups.find((y) => y.exercise.trim().toLowerCase() === n.exercise.trim().toLowerCase());
+      if (!g) { g = { exercise: n.exercise, sets: [], notes: [] }; groups.push(g); }
+      g.notes.push(n);
+    });
     return `<article class="card stack" style="gap:10px">
       <div class="row"><strong style="font:600 17px Saira,sans-serif">${esc(x.service || '—')}</strong>
         <span class="small muted">${x.start_time ? hhmm(x.start_time) : ''}</span></div>
       ${x.summary ? `<p style="margin:0;line-height:1.6;white-space:pre-line">${esc(x.summary)}</p>` : ''}
       ${groups.map((g) => `<div class="stack" style="gap:6px"><strong style="font-size:15px">${esc(g.exercise)}</strong>
-        <div class="setline">${g.sets.map((st) => `<span class="setpill">${t('set')} ${st.set_no} · ${fmtW(st.weight)} ${st.unit}${st.reps !== null && st.reps !== undefined ? ` × ${st.reps}` : ''}</span>`).join('')}</div></div>`).join('')}
+        ${g.sets.length ? `<div class="setline">${g.sets.map((st) => `<span class="setpill">${t('set')} ${st.set_no} · ${fmtW(st.weight)} ${st.unit}${st.reps !== null && st.reps !== undefined ? ` × ${st.reps}` : ''}</span>`).join('')}</div>` : ''}
+        ${g.notes.map((n) => `<p class="exnote-v">${esc(n.note)}</p>`).join('')}</div>`).join('')}
     </article>`;
   }).join('');
   const nx = nextSession();
@@ -291,7 +297,7 @@ function tabSessions() {
           <p class="eyebrow" style="margin:4px 2px 0">${fmtDate(day, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
           ${cards || `<p class="muted" style="margin:0 4px">${t('noDay')}</p>`}</div></div>
       <div class="card stack" style="margin-top:6px"><strong>${t('myProg')}</strong>
-        ${names.length ? `<select class="input" data-progex aria-label="${t('myProg')}">${names.map((n) => `<option ${n === S.progEx ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>${progressChart(prog.points, prog.unit, S.lang)}`
+        ${names.length ? `<select class="input" data-progex aria-label="${t('myProg')}">${names.map((n) => `<option ${n === S.progEx ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>${perfPanel(prog, S.pMetric, S.lang)}`
           : `<p class="muted" style="margin:0">${t('noLoads')}</p>`}</div>
       <a class="btn ink" href="${BOOKING_URL}" target="_blank" rel="noopener" style="margin-top:6px">${t('book')}</a></div>`;
 }
@@ -427,6 +433,8 @@ async function loadAll() {
   S.notes = n.data || [];
   const ss = await sb.from('session_sets').select('*').eq('client_id', uid).order('sort').order('set_no');
   S.ssets = ss.data || []; S.sessions = se.data || []; S.logs30 = l30.data || [];
+  const xn = await sb.from('session_exercise_notes').select('*').eq('client_id', uid);
+  S.exnotes = xn.error ? [] : (xn.data || []).filter((x) => !x.private);
   render();
 }
 
@@ -458,6 +466,7 @@ el.addEventListener('click', async (e) => {
   if (workoutClick(b)) return;
   if (b.dataset.calNav) { S.calMonth = new Date(S.calMonth.getFullYear(), S.calMonth.getMonth() + +b.dataset.calNav, 1); return render(); }
   if (b.dataset.calDay) { S.calDay = b.dataset.calDay; return render(); }
+  if (b.dataset.pmetric) { S.pMetric = b.dataset.pmetric; return render(); }
   if (b.id === 'b-install' && installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; return render(); }
   if (b.id === 'b-install-off') { try { localStorage.setItem('fbm-install-off', '1'); } catch (_) {} return render(); }
   if (b.dataset.tab) { if (S.tab !== b.dataset.tab) history.pushState({ fbmTab: b.dataset.tab }, ''); S.tab = b.dataset.tab; window.scrollTo(0, 0); return render(); }

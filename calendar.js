@@ -50,54 +50,104 @@ export function groupSets(sets) {
 const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
 export const fmtW = (w) => { const n = num(w); return n === null ? '—' : (Math.round(n * 10) / 10).toString().replace('.', ','); };
 
-// Points de progression d'un exercice : charge max par séance (convertie dans l'unité la plus utilisée)
+// Performance d'un exercice, séance par séance (poids convertis dans l'unité la plus utilisée)
+//   top  : charge la plus lourde      e1rm : 1RM estimé (Epley : poids × (1 + reps/30))
+//   vol  : volume = Σ poids × reps    sets / reps : nombre de séries et total de répétitions
+const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 export function progression(exercise, sets, sessions) {
-  const mine = sets.filter((s) => s.exercise.trim().toLowerCase() === exercise.trim().toLowerCase() && num(s.weight) !== null);
+  const mine = sets.filter((s) => same(s.exercise, exercise) && (num(s.weight) !== null || num(s.reps) !== null));
   if (!mine.length) return { unit: 'lb', points: [] };
   const lbs = mine.filter((s) => s.unit === 'lb').length;
   const unit = lbs >= mine.length / 2 ? 'lb' : 'kg';
-  const conv = (s) => { const w = num(s.weight); return s.unit === unit ? w : unit === 'kg' ? w * 0.4536 : w / 0.4536; };
-  const bySession = {};
+  const conv = (s) => { const w = num(s.weight); if (w === null) return null; return s.unit === unit ? w : unit === 'kg' ? w * 0.4536 : w / 0.4536; };
+  const by = {};
   mine.forEach((s) => {
-    const w = conv(s);
-    const cur = bySession[s.session_id];
-    if (!cur || w > cur.w || (w === cur.w && (s.reps || 0) > (cur.reps || 0))) bySession[s.session_id] = { w, reps: s.reps };
+    const w = conv(s), r = num(s.reps);
+    const p = by[s.session_id] || (by[s.session_id] = { top: null, reps: null, e1rm: null, vol: 0, sets: 0, totalReps: 0 });
+    p.sets += 1; p.totalReps += r || 0;
+    if (w !== null) {
+      if (p.top === null || w > p.top || (w === p.top && (r || 0) > (p.reps || 0))) { p.top = w; p.reps = r; }
+      const e = r ? (r === 1 ? w : w * (1 + r / 30)) : null;
+      if (e !== null && (p.e1rm === null || e > p.e1rm)) p.e1rm = e;
+      p.vol += w * (r || 0);
+    }
   });
   const date = Object.fromEntries(sessions.map((x) => [x.id, x.session_date]));
-  const points = Object.entries(bySession).filter(([id]) => date[id]).map(([id, v]) => ({ date: date[id], w: Math.round(v.w * 10) / 10, reps: v.reps }))
-    .sort((a, b) => a.date.localeCompare(b.date));
+  const r1 = (v) => (v === null ? null : Math.round(v * 10) / 10);
+  const points = Object.entries(by).filter(([id]) => date[id]).map(([id, v]) => ({
+    sid: id, date: date[id], w: r1(v.top), top: r1(v.top), reps: v.reps, e1rm: r1(v.e1rm), vol: Math.round(v.vol), sets: v.sets, totalReps: v.totalReps,
+  })).sort((a, b) => a.date.localeCompare(b.date));
   return { unit, points };
 }
 
-// Graphique SVG simple (ligne + points), lisible sur téléphone
-export function progressChart(points, unit, lang = 'fr') {
-  if (!points.length) return '';
-  const W = 340, H = 170, pl = 36, pr = 12, pt = 18, pb = 28;
-  const ws = points.map((p) => p.w);
+export const METRICS = {
+  top: { fr: 'Charge max', en: 'Top weight', short: { fr: 'Charge', en: 'Weight' } },
+  e1rm: { fr: '1RM estimé', en: 'Estimated 1RM', short: { fr: '1RM est.', en: 'Est. 1RM' } },
+  vol: { fr: 'Volume', en: 'Volume', short: { fr: 'Volume', en: 'Volume' } },
+  totalReps: { fr: 'Répétitions', en: 'Reps', short: { fr: 'Reps', en: 'Reps' } },
+};
+const metricUnit = (m, unit, lang) => (m === 'totalReps' ? (lang === 'en' ? 'reps' : 'reps') : unit);
+const fmtN = (v, m) => (v === null || v === undefined ? '—' : m === 'vol' ? Math.round(v).toLocaleString('fr-CA') : fmtW(v));
+
+// Graphique SVG (ligne + points) pour la mesure choisie
+export function progressChart(allPoints, unit, lang = 'fr', metric = 'top') {
+  const points = allPoints.filter((p) => p[metric] !== null && p[metric] !== undefined && !(metric === 'vol' && p.vol === 0));
+  if (!points.length) return `<p class="muted small" style="margin:0">${lang === 'en' ? 'Not enough data for this measure.' : 'Pas assez de données pour cette mesure.'}</p>`;
+  const u = metricUnit(metric, unit, lang);
+  const W = 340, H = 170, pl = 40, pr = 12, pt = 18, pb = 28;
+  const ws = points.map((p) => p[metric]);
   let lo = Math.min(...ws), hi = Math.max(...ws);
-  if (lo === hi) { lo -= 5; hi += 5; }
+  if (lo === hi) { lo -= Math.max(1, lo * 0.1); hi += Math.max(1, hi * 0.1); }
   const pad = (hi - lo) * 0.15; lo = Math.max(0, lo - pad); hi += pad;
   const X = (i) => points.length === 1 ? (pl + W - pr) / 2 : pl + (i * (W - pl - pr)) / (points.length - 1);
   const Y = (w) => pt + (1 - (w - lo) / (hi - lo)) * (H - pt - pb);
   const loc = lang === 'en' ? 'en-CA' : 'fr-CA';
   const d = (s) => new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'short' }).format(parseYmd(s));
-  const path = points.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(p.w).toFixed(1)}`).join(' ');
+  const path = points.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(p[metric]).toFixed(1)}`).join(' ');
   const area = `${path} L${X(points.length - 1).toFixed(1)},${H - pb} L${X(0).toFixed(1)},${H - pb} Z`;
-  const ticks = [lo, (lo + hi) / 2, hi].map((v) => `<text x="${pl - 6}" y="${Y(v) + 4}" text-anchor="end" class="ax">${Math.round(v)}</text><line x1="${pl}" x2="${W - pr}" y1="${Y(v)}" y2="${Y(v)}" class="grid"/>`).join('');
+  const tk = (v) => (hi >= 1000 ? `${Math.round(v / 100) / 10}k` : Math.round(v));
+  const ticks = [lo, (lo + hi) / 2, hi].map((v) => `<text x="${pl - 6}" y="${Y(v) + 4}" text-anchor="end" class="ax">${tk(v)}</text><line x1="${pl}" x2="${W - pr}" y1="${Y(v)}" y2="${Y(v)}" class="grid"/>`).join('');
   const show = points.length <= 8 ? points.map((_, i) => i) : [0, Math.floor(points.length / 2), points.length - 1];
-  const labels = show.map((i) => `<text x="${X(i)}" y="${H - 8}" text-anchor="middle" class="ax">${d(points[i].date)}</text>`).join('');
-  const dots = points.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.w)}" r="${i === points.length - 1 ? 5.5 : 4}" class="pt${i === points.length - 1 ? ' last' : ''}"><title>${d(p.date)} : ${fmtW(p.w)} ${unit}${p.reps ? ` × ${p.reps}` : ''}</title></circle>`).join('');
-  const lastP = points[points.length - 1];
-  const first = points[0];
-  const delta = Math.round((lastP.w - first.w) * 10) / 10;
-  const summary = lang === 'en'
-    ? `Top weight ${fmtW(lastP.w)} ${unit}${points.length > 1 ? `, ${delta >= 0 ? '+' : ''}${fmtW(delta)} ${unit} since ${d(first.date)}` : ''}`
-    : `Charge max ${fmtW(lastP.w)} ${unit}${points.length > 1 ? `, ${delta >= 0 ? '+' : ''}${fmtW(delta)} ${unit} depuis le ${d(first.date)}` : ''}`;
-  return `<svg class="pchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(summary)}">
+  const anc = (i) => (points.length === 1 ? 'middle' : i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle');
+  const labels = show.map((i) => `<text x="${X(i)}" y="${H - 8}" text-anchor="${anc(i)}" class="ax">${d(points[i].date)}</text>`).join('');
+  const best = Math.max(...ws);
+  const dots = points.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p[metric])}" r="${i === points.length - 1 ? 5.5 : 4}" class="pt${i === points.length - 1 ? ' last' : ''}${p[metric] === best ? ' best' : ''}"><title>${d(p.date)} : ${fmtN(p[metric], metric)} ${u}${metric === 'top' && p.reps ? ` × ${p.reps}` : ''}</title></circle>`).join('');
+  const label = `${METRICS[metric][lang === 'en' ? 'en' : 'fr']} · ${fmtN(points[points.length - 1][metric], metric)} ${u}`;
+  return `<svg class="pchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">
     <defs><linearGradient id="pfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#146afb" stop-opacity=".28"/><stop offset="1" stop-color="#146afb" stop-opacity="0"/></linearGradient></defs>
-    ${ticks}<path d="${area}" fill="url(#pfill)"/><path d="${path}" class="ln"/>${dots}${labels}</svg>
-    <p class="pchart-sum"><strong>${fmtW(lastP.w)} ${unit}</strong>${points.length > 1 ? ` <span class="${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '▲' : '▼'} ${delta >= 0 ? '+' : ''}${fmtW(delta)} ${unit}</span>` : ''}</p>`;
+    ${ticks}<path d="${area}" fill="url(#pfill)"/><path d="${path}" class="ln"/>${dots}${labels}</svg>`;
 }
+
+// Bloc complet : choix de la mesure + chiffres clés + graphique
+export function perfPanel(prog, metric = 'top', lang = 'fr') {
+  const en = lang === 'en';
+  const pts = prog.points.filter((p) => p[metric] !== null && p[metric] !== undefined);
+  const u = metricUnit(metric, prog.unit, lang);
+  const seg = `<div class="segbtns pmetric" role="group" aria-label="${en ? 'Measure' : 'Mesure'}">${Object.keys(METRICS).map((k) => `<button type="button" data-pmetric="${k}" aria-pressed="${k === metric}">${METRICS[k].short[en ? 'en' : 'fr']}</button>`).join('')}</div>`;
+  let stats = '';
+  if (pts.length) {
+    const first = pts[0][metric], last = pts[pts.length - 1][metric];
+    const best = Math.max(...pts.map((p) => p[metric]));
+    const bestP = pts.find((p) => p[metric] === best);
+    const pct = first ? Math.round(((last - first) / first) * 100) : 0;
+    const loc = en ? 'en-CA' : 'fr-CA';
+    const dd = (s) => new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'short' }).format(parseYmd(s));
+    stats = `<div class="pstats">
+      <div><span>${en ? 'Record' : 'Record'}</span><strong>${fmtN(best, metric)} <small>${u}</small></strong><em>${dd(bestP.date)}</em></div>
+      <div><span>${en ? 'Last' : 'Dernière'}</span><strong>${fmtN(last, metric)} <small>${u}</small></strong><em>${dd(pts[pts.length - 1].date)}</em></div>
+      <div><span>${en ? 'Change' : 'Évolution'}</span><strong class="${pct >= 0 ? 'up' : 'down'}">${pts.length > 1 ? `${pct >= 0 ? '+' : ''}${pct} %` : '—'}</strong><em>${en ? 'since' : 'depuis le'} ${dd(pts[0].date)}</em></div>
+      <div><span>${en ? 'Sessions' : 'Séances'}</span><strong>${pts.length}</strong><em>${en ? 'logged' : 'notées'}</em></div></div>`;
+  }
+  const help = {
+    top: en ? 'Heaviest weight lifted in the session.' : 'La charge la plus lourde soulevée dans la séance.',
+    e1rm: en ? 'Estimated max for 1 rep, from weight and reps (Epley).' : 'Charge maximale estimée pour 1 répétition, calculée avec le poids et les répétitions (Epley).',
+    vol: en ? 'Total work: weight × reps, all sets added.' : 'Travail total : poids × répétitions, toutes les séries additionnées.',
+    totalReps: en ? 'Total reps across all sets.' : 'Total des répétitions de toutes les séries.',
+  }[metric];
+  return `${seg}<p class="small muted" style="margin:0">${help}</p>${stats}${progressChart(prog.points, prog.unit, lang, metric)}`;
+}
+
+export const fmtMetric = fmtN;
 
 // Liste des exercices déjà notés, du plus fréquent au moins fréquent
 export function exerciseNames(sets) {
