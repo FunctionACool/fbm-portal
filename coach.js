@@ -1,8 +1,8 @@
 // Panneau coach · Functional Body Method (mobile d'abord, français)
-import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612152215';
-import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612152215';
-import { monthGrid, groupSets, progression, perfPanel, fmtMetric, exerciseNames, fmtW, COMMON_LIFTS } from './calendar.js?v=202612152215';
-import { BOOKING_URL } from './config.js?v=202612152215';
+import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612152229';
+import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612152229';
+import { monthGrid, groupSets, progression, perfPanel, fmtMetric, exerciseNames, fmtW, COMMON_LIFTS } from './calendar.js?v=202612152229';
+import { BOOKING_URL } from './config.js?v=202612152229';
 
 const el = document.getElementById('app');
 const dlg = document.getElementById('dlg');
@@ -123,6 +123,7 @@ function alerts() {
     const st = clientStats(c.id);
     if (st.maxPain !== null && st.maxPain >= 7) out.push({ c, level: 'warn', text: `Douleur ${st.maxPain}/10 notée cette semaine` });
     if (st.n && (st.since === null || st.since >= 3)) out.push({ c, level: 'mid', text: st.since === null ? 'N’a encore fait aucun exercice' : `Aucun exercice depuis ${st.since} jours` });
+    if (c.pending) { if (!c.invited_at) out.push({ c, level: 'info', text: 'Fiche sans compte · invitation pas encore envoyée' }); continue; }
     if (!st.n) out.push({ c, level: 'info', text: 'Aucun exercice assigné' });
   }
   for (const i of S.invites) out.push({ invite: i, level: 'info', text: 'Invité, pas encore connecté' });
@@ -198,9 +199,9 @@ function viewClients() {
     const st = clientStats(c.id);
     const col = st.adherence === null ? 'var(--muted)' : st.adherence >= 60 ? 'var(--blue)' : st.adherence >= 30 ? 'var(--ink)' : 'var(--warn)';
     return `<button class="lrow" data-client="${c.id}">
-      <span class="avatar">${first(c).slice(0, 1).toUpperCase()}</span>
+      <span class="avatar${c.pending ? ' pending' : ''}">${first(c).slice(0, 1).toUpperCase()}</span>
       <span style="flex:1;min-width:0"><strong>${esc(c.full_name || c.email)}</strong><br>
-        <span class="small muted">${esc(c.programme_title || 'Sans programme')} · ${ago(st.since)}</span></span>
+        <span class="small muted">${c.pending ? `<span class="tag tag-pending">${c.invited_at ? 'Invité · compte pas encore créé' : 'Fiche sans compte'}</span>` : `${esc(c.programme_title || 'Sans programme')} · ${ago(st.since)}`}</span></span>
       <strong style="color:${col}">${st.adherence === null ? '—' : st.adherence + ' %'}</strong></button>`;
   }).join('');
   const pend = S.invites.map((i) => `<div class="lrow"><span class="avatar" style="background:var(--line);color:var(--muted)">…</span>
@@ -212,7 +213,7 @@ function viewClients() {
         <div class="row" style="gap:10px;flex-wrap:nowrap">
           <label for="q" style="position:absolute;left:-9999px">Rechercher</label>
           <input class="input" id="q" type="search" placeholder="Rechercher un client" value="${esc(S.q)}" style="height:48px">
-          <button class="btn small" id="b-invite" style="height:48px;white-space:nowrap">+ Inviter</button></div>
+          <button class="btn small" id="b-invite" style="height:48px;white-space:nowrap">+ Nouveau</button></div>
         <div class="card list-card">${rows || '<p class="muted" style="margin:0;padding:6px 2px">Aucun client connecté pour l’instant.</p>'}</div>
         ${pend ? `<p class="eyebrow" style="margin:8px 2px 0">Invitations en attente</p><div class="card list-card">${pend}</div>` : ''}
       </div>`;
@@ -225,8 +226,19 @@ function viewClient() {
   const tabs = [['wk', 'Entraîn.'], ['exos', 'Exercices'], ['notes', 'Notes'], ['sessions', 'Calendrier'], ['progress', 'Progrès'], ['infos', 'Infos']]
     .map(([k, l]) => `<button data-ctab="${k}" ${S.ctab === k ? 'aria-current="page"' : ''}>${l}</button>`).join('');
   const body = { wk: cWorkouts, notes: cNotes, exos: cExos, sessions: cSessions, progress: cProgress, infos: cInfos }[S.ctab](c, st);
-  return header(esc(c.full_name || c.email), esc(c.programme_title || c.email), true)
-    + `<div class="ctabs">${tabs}</div><div class="section">${msgBox()}${body}</div>`;
+  return header(esc(c.full_name || c.email), esc(c.programme_title || c.email || (c.pending ? 'Fiche sans compte' : '')), true)
+    + `<div class="ctabs">${tabs}</div><div class="section">${msgBox()}${pendingBanner(c)}${body}</div>`;
+}
+
+function pendingBanner(c) {
+  if (!c.pending) return '';
+  const when = c.invited_at ? `Invitation envoyée le ${fmtDate(c.invited_at, { day: 'numeric', month: 'long' })}. ` : '';
+  return `<div class="card stack pend-card" style="gap:10px">
+      <div class="row" style="justify-content:flex-start;gap:10px;flex-wrap:nowrap"><span class="pend-ico" aria-hidden="true">✦</span>
+        <div><strong>Fiche sans compte</strong><p class="small muted" style="margin:2px 0 0;line-height:1.5">${when}Vous pouvez déjà écrire ses notes, séances et charges. Quand ${esc(first(c))} créera son compte avec ${c.email ? `<strong>${esc(c.email)}</strong>` : 'son courriel'}, tout ce qui est visible pour le client l’y attendra déjà.</p></div></div>
+      ${c.email ? `<button class="btn small" data-invite-client="${c.id}">${c.invited_at ? 'Renvoyer l’invitation' : 'Envoyer l’invitation'}</button>`
+        : `<form id="f-pendmail" class="row" style="gap:8px;flex-wrap:nowrap"><input class="input" name="email" type="email" required placeholder="Courriel du client" aria-label="Courriel du client" style="height:44px;flex:1;min-width:0"><button class="btn small" type="submit" style="white-space:nowrap">Inviter</button></form>`}
+    </div>`;
 }
 
 function cNotes() {
@@ -290,7 +302,10 @@ function cInfos(c) {
       <div class="field"><label for="p-name">Nom complet</label><input class="input" id="p-name" value="${esc(c.full_name)}"></div>
       <div class="field"><label for="p-title">Titre du programme (visible par le client)</label><input class="input" id="p-title" value="${esc(c.programme_title)}" placeholder="Programme postural · Semaine 1"></div>
       <div class="field"><label for="p-appt">Prochain rendez-vous (texte libre)</label><input class="input" id="p-appt" value="${esc(c.next_appointment)}" placeholder="Massothérapie · jeudi 11 déc., 9 h · X-Fit Saint-Laurent"></div>
-      <p class="small muted" style="margin:0">${esc(c.email)} · langue ${c.lang.toUpperCase()} · consentement ${c.consent_at ? 'donné le ' + fmtDate(c.consent_at) : 'pas encore donné'}</p>
+      ${'pending' in c ? `<div class="grid2s">
+        <div class="field"><label for="p-email">Courriel${c.pending ? '' : ' (compte actif)'}</label><input class="input" id="p-email" type="email" value="${esc(c.email || '')}" ${c.pending ? '' : 'readonly'} placeholder="client@exemple.com"></div>
+        <div class="field"><label for="p-phone">Téléphone</label><input class="input" id="p-phone" type="tel" value="${esc(c.phone || '')}" placeholder="514 555-1234"></div></div>` : ''}
+      <p class="small muted" style="margin:0">${c.pending ? 'Fiche sans compte' : esc(c.email)} · langue ${c.lang.toUpperCase()} · consentement ${c.consent_at ? 'donné le ' + fmtDate(c.consent_at) : 'pas encore donné'}</p>
       <button class="btn small" type="submit">Enregistrer</button></form>
     <button class="btn danger small" data-delete-client="${c.id}" style="align-self:flex-start">Supprimer ce client et toutes ses données</button>`;
 }
@@ -368,15 +383,20 @@ Functional Body Method
 
 Your private Functional Body Method space is ready: your personalised programme, exercise videos, session notes and progress, all in one place. Open the link above, tap “First visit? Create my account” and use ${email}.`;
 }
-function openShare(name, email) {
+function waNumber(phone) {
+  let d = String(phone || '').replace(/\D/g, '');
+  if (d.length === 10) d = '1' + d;            // numéro canadien sans indicatif
+  return d.length >= 11 ? d : '';
+}
+function openShare(name, email, phone = '') {
   const txt = inviteText(name, email);
-  const wa = `https://wa.me/?text=${encodeURIComponent(txt)}`;
+  const wa = `https://wa.me/${waNumber(phone)}?text=${encodeURIComponent(txt)}`;
   const mail = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Votre espace privé · Functional Body Method')}&body=${encodeURIComponent(txt)}`;
   dlg.innerHTML = `<div class="stack">
     <h2 style="font-size:22px">Envoyer l’invitation</h2>
     <p class="small muted" style="margin:0">${esc(email)} peut maintenant créer son compte. Envoyez-lui ce message :</p>
     <textarea class="input" id="share-txt" readonly style="min-height:260px;font-size:14px">${esc(txt)}</textarea>
-    <a class="btn" href="${wa}" target="_blank" rel="noopener" style="background:#1f9d55">WhatsApp</a>
+    <a class="btn" href="${wa}" target="_blank" rel="noopener" style="background:#1f9d55">WhatsApp${waNumber(phone) ? ` · ${esc(phone)}` : ''}</a>
     <a class="btn ink" href="${mail}">Courriel</a>
     <div class="row" style="gap:8px;flex-wrap:nowrap">
       ${navigator.share ? '<button class="btn outline small" type="button" id="b-share" style="flex:1">Partager…</button>' : ''}
@@ -389,12 +409,30 @@ function openShare(name, email) {
 function openInvite() {
   dlg.innerHTML = `<form id="f-invite" class="stack">
     <h2 style="font-size:22px">Nouveau client</h2>
-    <p class="small muted" style="margin:0">Ensuite, vous pourrez lui envoyer l’invitation par WhatsApp ou par courriel.</p>
-    <div class="field"><label for="i-name">Nom complet</label><input class="input" id="i-name" required></div>
-    <div class="field"><label for="i-email">Courriel</label><input class="input" id="i-email" type="email" required></div>
-    <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn outline small" type="button" data-close>Annuler</button><button class="btn small" type="submit">Inviter</button></div>
+    <p class="small muted" style="margin:0;line-height:1.5">Créez sa fiche maintenant (par exemple après un massage), écrivez vos notes et séances, et envoyez l’invitation quand vous voulez.</p>
+    <div class="field"><label for="i-name">Nom complet</label><input class="input" id="i-name" required autocomplete="off"></div>
+    <div class="field"><label for="i-email">Courriel <span class="muted" style="font-weight:400">· nécessaire pour l’invitation</span></label><input class="input" id="i-email" type="email" autocomplete="off"></div>
+    <div class="field"><label for="i-phone">Téléphone <span class="muted" style="font-weight:400">· facultatif, pour WhatsApp</span></label><input class="input" id="i-phone" type="tel" autocomplete="off" placeholder="514 555-1234"></div>
+    <fieldset class="seg"><legend style="position:absolute;left:-9999px">Langue</legend>
+      <label><input type="radio" name="lang" value="fr" checked> Français</label><label><input type="radio" name="lang" value="en"> English</label></fieldset>
+    <p class="small" id="i-status" role="status" style="margin:0;color:var(--warn)"></p>
+    <button class="btn" type="submit" value="fiche">Créer la fiche</button>
+    <button class="btn ink" type="submit" value="invite">Créer et envoyer l’invitation</button>
+    <button class="btn outline small" type="button" data-close>Annuler</button>
   </form>`;
   dlg.showModal();
+  dlg.querySelector('#i-name').focus();
+}
+
+// Invitation d'une fiche existante : autorise le courriel, puis message WhatsApp / courriel
+async function inviteClient(c) {
+  if (!c.email) return flash('Ajoutez d’abord son courriel.', true);
+  const r = await sb.from('invites').upsert({ email: c.email, full_name: c.full_name || '' }, { onConflict: 'email' });
+  if (r.error) return flash(`Erreur : ${r.error.message}`, true);
+  const now = new Date().toISOString();
+  await sb.from('profiles').update({ invited_at: now }).eq('id', c.id);
+  c.invited_at = now; render();
+  openShare(c.full_name, c.email, c.phone);
 }
 
 function openExercise(id) {
@@ -510,13 +548,14 @@ el.addEventListener('click', async (ev) => {
     await sb.from('sessions').delete().eq('id', b.dataset.delSession);
     return loadClient(S.selected);
   }
+  if (b.dataset.inviteClient) return inviteClient(S.clients.find((x) => x.id === b.dataset.inviteClient));
   if (b.dataset.deleteClient) {
     const c = S.clients.find((x) => x.id === b.dataset.deleteClient);
     if (!confirm(`Supprimer définitivement ${c.full_name || c.email}, son programme, ses notes, ses séances et tout son historique ?`)) return;
     await sb.from('profiles').delete().eq('id', c.id);
-    await sb.from('invites').delete().eq('email', c.email);
+    if (c.email) await sb.from('invites').delete().eq('email', c.email);
     S.selected = null; S.view = 'clients';
-    S.msg = `Données supprimées. Pour terminer, supprimez aussi le compte ${c.email} dans Supabase → Authentication → Users.`; S.err = false;
+    S.msg = c.pending ? 'Fiche supprimée.' : `Données supprimées. Pour terminer, supprimez aussi le compte ${c.email} dans Supabase → Authentication → Users.`; S.err = false;
     return loadBase();
   }
 });
@@ -590,10 +629,25 @@ el.addEventListener('submit', async (ev) => {
     done(error, 'Plan mis à jour.');
     return loadBase();
   }
+  if (f.id === 'f-pendmail') {
+    const email = f.email.value.trim().toLowerCase();
+    const c = S.clients.find((x) => x.id === S.selected);
+    if (S.clients.some((x) => x.email === email && x.id !== c.id)) { if (btn) btn.disabled = false; return flash(`${email} a déjà une fiche.`, true); }
+    const { error } = await sb.from('profiles').update({ email }).eq('id', c.id);
+    if (error) { if (btn) btn.disabled = false; return flash(`Erreur : ${error.message}`, true); }
+    c.email = email;
+    return inviteClient(c);
+  }
   if (f.id === 'f-profile') {
-    const { error } = await sb.from('profiles').update({
-      full_name: val('#p-name'), programme_title: val('#p-title'), next_appointment: val('#p-appt'),
-    }).eq('id', S.selected);
+    const c = S.clients.find((x) => x.id === S.selected);
+    const upd = { full_name: val('#p-name'), programme_title: val('#p-title'), next_appointment: val('#p-appt') };
+    if (el.querySelector('#p-phone')) upd.phone = val('#p-phone');
+    if (c?.pending && el.querySelector('#p-email')) upd.email = val('#p-email').toLowerCase() || null;
+    const { error } = await sb.from('profiles').update(upd).eq('id', S.selected);
+    if (!error && c?.pending && c.invited_at && upd.email && upd.email !== c.email) {
+      await sb.from('invites').upsert({ email: upd.email, full_name: upd.full_name }, { onConflict: 'email' });
+      if (c.email) await sb.from('invites').delete().eq('email', c.email);
+    }
     done(error, 'Enregistré.');
     return loadBase();
   }
@@ -649,16 +703,26 @@ dlg.addEventListener('submit', async (ev) => {
   const btn = f.querySelector('button[type=submit]');
   btn.disabled = true;
   if (f.id === 'f-invite') {
+    const mode = ev.submitter?.value || 'fiche';
     const email = f.querySelector('#i-email').value.trim().toLowerCase();
     const name = f.querySelector('#i-name').value.trim();
-    const { error } = await sb.from('invites').insert({ email, full_name: name });
+    const phone = f.querySelector('#i-phone').value.trim();
+    const lang = f.querySelector('input[name=lang]:checked')?.value || 'fr';
+    const status = f.querySelector('#i-status');
+    const stop = (m) => { status.textContent = m; f.querySelectorAll('button[type=submit]').forEach((x) => { x.disabled = false; }); };
+    if (mode === 'invite' && !email) return stop('Ajoutez son courriel pour envoyer l’invitation (ou créez seulement la fiche).');
+    if (email && S.clients.some((c) => c.email === email)) return stop(`${email} a déjà une fiche.`);
+    const { data, error } = await sb.from('profiles').insert({ full_name: name, email: email || null, phone, lang, pending: true }).select().single();
     if (error) {
-      dlg.close();
-      flash(/duplicate|unique/i.test(error.message) ? `${email} est déjà invité.` : `Erreur : ${error.message}`, true);
-      return loadBase();
+      if (/pending|phone|row-level|permission/i.test(error.message)) return stop('Exécutez d’abord le SQL « migration-008 » dans Supabase pour créer des fiches sans compte.');
+      return stop(/duplicate|unique/i.test(error.message) ? `${email} a déjà une fiche.` : `Erreur : ${error.message}`);
     }
-    openShare(name, email);
-    return loadBase();
+    dlg.close();
+    S.clients = [...S.clients.filter((x) => x.id !== data.id), data].sort((a, c) => (a.full_name || '').localeCompare(c.full_name || '', 'fr'));
+    S.view = 'client'; S.ctab = 'notes'; S.msg = `Fiche de ${name} créée.`; S.err = false;
+    await loadClient(data.id);
+    if (mode === 'invite') await inviteClient(S.clients.find((x) => x.id === data.id));
+    return;
   }
   if (f.id === 'f-exercise') {
     const status = f.querySelector('#e-status');

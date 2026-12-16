@@ -48,6 +48,10 @@ En **SQL Editor → New query**, pega `supabase/migration-006-calendrier-charges
 
 En **SQL Editor → New query**, pega `supabase/migration-007-repertoire-notes.sql` y pulsa **Run**. Crea tu repertorio privado de ejercicios (Biblioteca → Répertoire, solo tú lo ves) y las notas por ejercicio en cada sesión (pública para el cliente o privada).
 
+### 1h. Fichas de clientes sin cuenta
+
+En **SQL Editor → New query**, pega `supabase/migration-008-fiches-sans-compte.sql` y pulsa **Run**. Permite crear la ficha de un cliente desde el panel (por ejemplo después de un masaje), escribir notas y sesiones, y enviarle la invitación después. Cuando crea su cuenta con ese correo, todo su historial se une automáticamente a su cuenta.
+
 ### 2. Publicar (GitHub Pages)
 1. Sube estos archivos a un repositorio (p. ej. `FunctionACool/fbm-portal`).
 2. **Settings → Pages**: Source = *Deploy from a branch*, rama `main`, carpeta `/ (root)`.
