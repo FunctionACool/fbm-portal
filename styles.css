@@ -414,3 +414,9 @@ textarea.exnote { min-height: 64px; }
 .segbtns:has(> :nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .segbtns.pmetric { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 textarea.exnote.priv { background: #fffbeb; border-color: #f3e3b5; }
+.exchip { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border-radius: 14px; border: 1.5px solid var(--blue); background: var(--blue-soft); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.exchip strong { flex: 1; min-width: 0; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exchip span { font-size: 13px; color: var(--blue); font-weight: 600; flex: none; }
+.lsug .lsug-same { font-style: normal; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #15803d; background: #dcfce7; padding: 3px 8px; border-radius: 99px; }
+.lsug-note { margin: 0; padding: 10px 14px; font-size: 13px; color: #15803d; background: #f0fdf4; border-top: 1px solid var(--line); }
+.lsug .lsug-add { font-size: 14px; }

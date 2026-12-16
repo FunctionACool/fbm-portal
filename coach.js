@@ -1,8 +1,8 @@
 // Panneau coach · Functional Body Method (mobile d'abord, français)
-import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612152205';
-import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612152205';
-import { monthGrid, groupSets, progression, perfPanel, fmtMetric, exerciseNames, fmtW, COMMON_LIFTS } from './calendar.js?v=202612152205';
-import { BOOKING_URL } from './config.js?v=202612152205';
+import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612152215';
+import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612152215';
+import { monthGrid, groupSets, progression, perfPanel, fmtMetric, exerciseNames, fmtW, COMMON_LIFTS } from './calendar.js?v=202612152215';
+import { BOOKING_URL } from './config.js?v=202612152215';
 
 const el = document.getElementById('app');
 const dlg = document.getElementById('dlg');
@@ -1086,8 +1086,9 @@ function viewSessionEditor() {
   const exs = e.exercises.map((x, i) => `<div class="card stack" style="gap:10px">
       <div class="row" style="flex-wrap:nowrap;gap:8px">
         <label for="sx-${x._k}" style="position:absolute;left:-9999px">Exercice</label>
-        <div class="combo"><input class="input" id="sx-${x._k}" data-sx="${i}:exercise" value="${esc(x.exercise)}" placeholder="Choisir ou écrire un exercice" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="sug-${i}" aria-expanded="false" style="height:48px">
-          <div class="lsug" id="sug-${i}" role="listbox" aria-label="Exercices du répertoire"></div></div>
+        ${isChosen(x) ? `<button type="button" class="exchip" data-exchange="${i}" aria-label="Changer d’exercice (${esc(x.exercise)})"><strong>${esc(x.exercise)}</strong><span>Changer</span></button>`
+        : `<div class="combo"><input class="input" id="sx-${x._k}" data-sx="${i}:exercise" value="${esc(x.exercise)}" placeholder="🔍 Chercher dans le répertoire" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="sug-${i}" aria-expanded="false" style="height:48px">
+          <div class="lsug" id="sug-${i}" role="listbox" aria-label="Exercices du répertoire"></div></div>`}
         <button type="button" class="btn danger small" data-sxdel="${i}" aria-label="Retirer l’exercice" style="width:44px;padding:0">✕</button></div>
       <div id="hint-${i}">${lastTimeHint(x.exercise)}</div>
       <div class="row" style="justify-content:flex-start;gap:8px"><span class="small muted">Unité</span>
@@ -1122,6 +1123,15 @@ function viewSessionEditor() {
 async function saveSession() {
   const e = S.sedit;
   if (!e.date) return flash('Choisissez une date.', true);
+  if (useRegistry()) {
+    const known = new Set(exerciseNames(S.ssets));
+    for (const x of e.exercises) {
+      const n = x.exercise.trim(); if (!n || S.lifts.some((l) => l.name === n) || known.has(n)) { x.editing = false; continue; }
+      const dup = sameLift(n);
+      if (dup) { x.exercise = dup.name; x.editing = false; continue; }
+      return flash(`« ${n} » n’est pas dans votre répertoire : choisissez un exercice de la liste ou appuyez sur « Ajouter au répertoire ».`, true);
+    }
+  }
   const row = { client_id: S.selected, session_date: e.date, service: e.service, summary: e.summary.trim(), start_time: e.time || null };
   let id = e.id, error;
   if (id) ({ error } = await sb.from('sessions').update(row).eq('id', id));
@@ -1159,7 +1169,8 @@ function sessionEditorClick(b) {
   if (b.dataset.pmetric) { S.pMetric = b.dataset.pmetric; render(); return true; }
   if (liftsClick(b)) return true;
   if (!e) return false;
-  if (b.dataset.pick !== undefined) { e.exercises[+b.dataset.pick].exercise = b.dataset.name; render(); el.querySelector(`[data-ss="${b.dataset.pick}:0:weight"]`)?.focus(); return true; }
+  if (b.dataset.exchange !== undefined) { const x = e.exercises[+b.dataset.exchange]; x.editing = true; x.exercise = ''; render(); el.querySelector(`[data-sx="${b.dataset.exchange}:exercise"]`)?.focus(); return true; }
+  if (b.dataset.pick !== undefined) { Object.assign(e.exercises[+b.dataset.pick], { exercise: b.dataset.name, editing: false }); render(); el.querySelector(`[data-ss="${b.dataset.pick}:0:weight"]`)?.focus(); return true; }
   if (b.dataset.liftadd !== undefined) { addLiftFromEditor(+b.dataset.liftadd); return true; }
   if (b.hasAttribute('data-sxadd')) { e.exercises.push(blankEx()); render(); const ins = el.querySelectorAll('[data-sx$=":exercise"]'); ins[ins.length - 1]?.focus(); return true; }
   if (b.dataset.sxdel !== undefined) { e.exercises.splice(+b.dataset.sxdel, 1); render(); return true; }
@@ -1209,21 +1220,53 @@ function liftNames() {
   return [...new Set([...exerciseNames(S.ssets), ...(reg.length ? reg : COMMON_LIFTS)])];
 }
 
+// Clé de comparaison : sans accents, majuscules, ponctuation, mots vides ni pluriels
+const STOP = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'a', 'au', 'aux', 'en', 'et', 'avec', 'sur', 'the', 'with', 'of']);
+const words = (n) => fold(n).replace(/[^a-z0-9]+/g, ' ').split(' ').filter((w) => w && !STOP.has(w)).map((w) => (w.length > 3 ? w.replace(/(es|s|x)$/, '') : w));
+const liftKey = (n) => words(n).sort().join(' ');
+function lev(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);   // lettres inversées
+  }
+  return d[a.length][b.length];
+}
+// Même exercice (doublon) : mêmes mots, ou faute de frappe légère
+function sameLift(n) {
+  const k = liftKey(n); if (!k) return null;
+  const alias = (n) => [...n.matchAll(/\(([^)]+)\)/g)].map((m) => liftKey(m[1])).concat(liftKey(n.replace(/\([^)]*\)/g, '')));
+  return S.lifts.find((l) => liftKey(l.name) === k) || S.lifts.find((l) => alias(l.name).includes(k)) || S.lifts.find((l) => k.length >= 5 && lev(liftKey(l.name), k) <= (k.length >= 9 ? 2 : 1)) || null;
+}
+// Exercices proches (contiennent les mêmes mots)
+function nearLifts(n) {
+  const ws = words(n); if (!ws.length) return [];
+  return S.lifts.filter((l) => { const lw = words(l.name); return ws.every((w) => lw.some((x) => x.startsWith(w) || lev(x, w) <= (w.length >= 6 ? 1 : 0))); });
+}
+const useRegistry = () => S.lifts.length > 0 && !S.needMig7;
+const isChosen = (x) => useRegistry() && !x.editing && S.lifts.some((l) => l.name === x.exercise);
+
 function showSug(i) {
   const box = el.querySelector(`#sug-${i}`); const inp = el.querySelector(`[data-sx="${i}:exercise"]`);
   if (!box || !inp) return;
-  const q = fold(inp.value);
-  const all = liftNames();
+  const raw = inp.value.trim(); const q = fold(raw);
   const recent = new Set(exerciseNames(S.ssets).map(fold));
-  const hits = all.filter((n) => !q || fold(n).includes(q))
-    .sort((a, b) => (q ? (fold(b).startsWith(q) - fold(a).startsWith(q)) : 0) || (recent.has(fold(b)) - recent.has(fold(a))) || a.localeCompare(b, 'fr'))
-    .slice(0, 8);
-  const exact = S.lifts.some((l) => fold(l.name) === q) || (!S.lifts.length && all.some((n) => fold(n) === q));
-  const add = inp.value.trim() && !exact && !S.needMig7
-    ? `<button type="button" class="lsug-add" data-liftadd="${i}">＋ Ajouter « ${esc(inp.value.trim())} » au répertoire</button>` : '';
-  if (exact && hits.length === 1) { box.innerHTML = ''; inp.setAttribute('aria-expanded', 'false'); return; }
-  box.innerHTML = hits.map((n) => `<button type="button" role="option" data-pick="${i}" data-name="${esc(n)}">${recent.has(fold(n)) ? '<i class="rdot" title="Déjà fait par ce client"></i>' : ''}${esc(n)}</button>`).join('')
-    + (hits.length ? '' : `<p class="small muted" style="margin:6px 10px">Aucun exercice trouvé.</p>`) + add;
+  const opt = (n, extra = '') => `<button type="button" role="option" data-pick="${i}" data-name="${esc(n)}">${recent.has(fold(n)) ? '<i class="rdot" title="Déjà fait par ce client"></i>' : ''}<span style="flex:1">${esc(n)}</span>${extra}</button>`;
+  if (!useRegistry()) {   // pas encore de répertoire : suggestions simples
+    const hits = liftNames().filter((n) => !q || fold(n).includes(q)).slice(0, 8);
+    box.innerHTML = hits.map((n) => opt(n)).join(''); return;
+  }
+  const dup = raw ? sameLift(raw) : null;
+  let hits = raw ? [...new Set([...(dup ? [dup] : []), ...nearLifts(raw), ...S.lifts.filter((l) => fold(l.name).includes(q))])] : [...S.lifts];
+  hits.sort((a, b) => (b === dup) - (a === dup) || (recent.has(fold(b.name)) - recent.has(fold(a.name))) || a.name.localeCompare(b.name, 'fr'));
+  hits = hits.slice(0, raw ? 8 : 60);
+  let add = '';
+  if (raw && dup) add = `<p class="lsug-note">« ${esc(dup.name)} » est déjà dans votre répertoire : choisissez-le ci-dessus.</p>`;
+  else if (raw) add = `<button type="button" class="lsug-add" data-liftadd="${i}">${hits.length ? 'Aucun de ceux-ci ? ' : ''}＋ Ajouter « ${esc(raw)} » au répertoire</button>`;
+  box.innerHTML = (raw || hits.length ? '' : '') + hits.map((l) => opt(l.name, l === dup ? '<em class="lsug-same">même exercice</em>' : '')).join('')
+    + (raw && !hits.length ? '<p class="small muted" style="margin:6px 12px">Rien dans le répertoire.</p>' : '') + add;
   inp.setAttribute('aria-expanded', 'true');
 }
 const hideSug = () => el.querySelectorAll('.lsug').forEach((b) => { b.innerHTML = ''; });
@@ -1240,10 +1283,12 @@ document.addEventListener('click', (ev) => { if (S.view === 'sedit' && !ev.targe
 async function addLiftFromEditor(i) {
   const e = S.sedit; const name = e.exercises[i].exercise.trim().replace(/\s+/g, ' ');
   if (!name) return;
+  const dup = sameLift(name);
+  if (dup) { Object.assign(e.exercises[i], { exercise: dup.name, editing: false }); S.msg = `« ${dup.name} » était déjà dans le répertoire : il a été choisi.`; S.err = false; return render(); }
   const { data, error } = await sb.from('lifts').insert({ name, category: '' }).select().single();
   if (error && !/duplicate|unique/i.test(error.message)) return flash(`Erreur : ${error.message}`, true);
   if (data) S.lifts = [...S.lifts, data].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  e.exercises[i].exercise = name;
+  Object.assign(e.exercises[i], { exercise: data ? data.name : name, editing: false });
   S.msg = `« ${name} » ajouté au répertoire.`; S.err = false;
   render(); el.querySelector(`[data-ss="${i}:0:weight"]`)?.focus();
 }
@@ -1297,7 +1342,7 @@ function liftsClick(b) {
 async function saveLift(f) {
   const name = f.name.value.trim().replace(/\s+/g, ' '); const category = f.category.value;
   if (!name) return;
-  const dup = S.lifts.find((l) => fold(l.name) === fold(name) && l.id !== f.dataset.id);
+  const dup = S.lifts.find((l) => l.id !== f.dataset.id && (fold(l.name) === fold(name) || liftKey(l.name) === liftKey(name)));
   if (dup) return flash(`« ${dup.name} » existe déjà dans le répertoire.`, true);
   if (f.id === 'f-lift') {
     const { data, error } = await sb.from('lifts').insert({ name, category }).select().single();
