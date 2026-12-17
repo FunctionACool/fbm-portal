@@ -1,8 +1,8 @@
 // Panneau coach · Functional Body Method (mobile d'abord, français)
-import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612152229';
-import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612152229';
-import { monthGrid, groupSets, progression, perfPanel, fmtMetric, exerciseNames, fmtW, COMMON_LIFTS } from './calendar.js?v=202612152229';
-import { BOOKING_URL } from './config.js?v=202612152229';
+import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612171207';
+import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612171207';
+import { monthGrid, groupSets, progression, perfPanel, fmtMetric, exerciseNames, fmtW, COMMON_LIFTS } from './calendar.js?v=202612171207';
+import { BOOKING_URL } from './config.js?v=202612171207';
 
 const el = document.getElementById('app');
 const dlg = document.getElementById('dlg');
@@ -302,9 +302,9 @@ function cInfos(c) {
       <div class="field"><label for="p-name">Nom complet</label><input class="input" id="p-name" value="${esc(c.full_name)}"></div>
       <div class="field"><label for="p-title">Titre du programme (visible par le client)</label><input class="input" id="p-title" value="${esc(c.programme_title)}" placeholder="Programme postural · Semaine 1"></div>
       <div class="field"><label for="p-appt">Prochain rendez-vous (texte libre)</label><input class="input" id="p-appt" value="${esc(c.next_appointment)}" placeholder="Massothérapie · jeudi 11 déc., 9 h · X-Fit Saint-Laurent"></div>
-      ${'pending' in c ? `<div class="grid2s">
-        <div class="field"><label for="p-email">Courriel${c.pending ? '' : ' (compte actif)'}</label><input class="input" id="p-email" type="email" value="${esc(c.email || '')}" ${c.pending ? '' : 'readonly'} placeholder="client@exemple.com"></div>
-        <div class="field"><label for="p-phone">Téléphone</label><input class="input" id="p-phone" type="tel" value="${esc(c.phone || '')}" placeholder="514 555-1234"></div></div>` : ''}
+      <div class="field"><label for="p-email">Courriel</label><input class="input" id="p-email" type="email" value="${esc(c.email || '')}" placeholder="client@exemple.com" autocomplete="off"></div>
+      <div class="field"><label for="p-phone">Téléphone</label><input class="input" id="p-phone" type="tel" value="${esc(c.phone || '')}" placeholder="514 555-1234" autocomplete="off"></div>
+      ${c.pending ? '' : '<p class="small muted" style="margin:-4px 2px 0;line-height:1.5">Si vous changez le courriel, le client se connectera avec le nouveau courriel et le même mot de passe.</p>'}
       <p class="small muted" style="margin:0">${c.pending ? 'Fiche sans compte' : esc(c.email)} · langue ${c.lang.toUpperCase()} · consentement ${c.consent_at ? 'donné le ' + fmtDate(c.consent_at) : 'pas encore donné'}</p>
       <button class="btn small" type="submit">Enregistrer</button></form>
     <button class="btn danger small" data-delete-client="${c.id}" style="align-self:flex-start">Supprimer ce client et toutes ses données</button>`;
@@ -640,12 +640,27 @@ el.addEventListener('submit', async (ev) => {
   }
   if (f.id === 'f-profile') {
     const c = S.clients.find((x) => x.id === S.selected);
+    const has8 = 'pending' in (c || {});
+    const email = val('#p-email').toLowerCase();
+    const phone = val('#p-phone');
+    const mig = (n) => `Exécutez d’abord le SQL « migration-00${n} » dans Supabase (SQL Editor), puis rechargez la page.`;
+    if ((phone !== (c.phone || '') || email !== (c.email || '')) && !has8) { if (btn) btn.disabled = false; return flash(mig(8), true); }
+    if (email && S.clients.some((x) => x.id !== c.id && x.email === email)) { if (btn) btn.disabled = false; return flash(`${email} est déjà utilisé par un autre client.`, true); }
     const upd = { full_name: val('#p-name'), programme_title: val('#p-title'), next_appointment: val('#p-appt') };
-    if (el.querySelector('#p-phone')) upd.phone = val('#p-phone');
-    if (c?.pending && el.querySelector('#p-email')) upd.email = val('#p-email').toLowerCase() || null;
-    const { error } = await sb.from('profiles').update(upd).eq('id', S.selected);
-    if (!error && c?.pending && c.invited_at && upd.email && upd.email !== c.email) {
-      await sb.from('invites').upsert({ email: upd.email, full_name: upd.full_name }, { onConflict: 'email' });
+    if (has8) upd.phone = phone;
+    const emailChanged = has8 && email !== (c.email || '');
+    if (emailChanged && c.pending) upd.email = email || null;
+    let { error } = await sb.from('profiles').update(upd).eq('id', S.selected);
+    if (!error && emailChanged && !c.pending) {
+      if (!email) { if (btn) btn.disabled = false; return flash('Un compte actif doit garder un courriel.', true); }
+      const r = await sb.rpc('coach_set_email', { client: c.id, new_email: email });
+      if (r.error) {
+        if (btn) btn.disabled = false;
+        return flash(/coach_set_email|function|schema cache/i.test(r.error.message) ? mig(9) : `Courriel non modifié : ${r.error.message}`, true);
+      }
+    }
+    if (!error && emailChanged && c.pending && c.invited_at && email) {
+      await sb.from('invites').upsert({ email, full_name: upd.full_name }, { onConflict: 'email' });
       if (c.email) await sb.from('invites').delete().eq('email', c.email);
     }
     done(error, 'Enregistré.');

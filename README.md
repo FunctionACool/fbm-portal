@@ -52,6 +52,10 @@ En **SQL Editor → New query**, pega `supabase/migration-007-repertoire-notes.s
 
 En **SQL Editor → New query**, pega `supabase/migration-008-fiches-sans-compte.sql` y pulsa **Run**. Permite crear la ficha de un cliente desde el panel (por ejemplo después de un masaje), escribir notas y sesiones, y enviarle la invitación después. Cuando crea su cuenta con ese correo, todo su historial se une automáticamente a su cuenta.
 
+### 1i. Modificar correo y teléfono de los clientes
+
+Después de la 1h, pega `supabase/migration-009-modifier-courriel.sql` y pulsa **Run**. Permite cambiar el correo y el teléfono de cualquier cliente desde Infos. Si el cliente ya tiene cuenta, su correo de conexión también cambia (mantiene su contraseña).
+
 ### 2. Publicar (GitHub Pages)
 1. Sube estos archivos a un repositorio (p. ej. `FunctionACool/fbm-portal`).
 2. **Settings → Pages**: Source = *Deploy from a branch*, rama `main`, carpeta `/ (root)`.
