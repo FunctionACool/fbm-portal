@@ -70,8 +70,10 @@ export function buildSteps(w, items) {
   } else {
     list.forEach((it, i) => {
       const N = Math.max(1, it.sets || 1);
+      // Posturo · rehab : « chaque côté » = côté gauche puis côté droit à chaque série
+      const sides = w.format === 'rehab' && it.side === 'both' ? ['left', 'right'] : [null];
       for (let s = 1; s <= N; s++) {
-        steps.push({ type: 'work', item: it, set: s, sets: N, pos: i + 1, count: list.length });
+        sides.forEach((sd) => steps.push({ type: 'work', item: it, set: s, sets: N, pos: i + 1, count: list.length, side: sd || it.side || '' }));
         const last = s === N && i === list.length - 1;
         if (it.rest_sec && !last) steps.push({ type: 'rest', sec: it.rest_sec, next: s < N ? it : list[i + 1] });
       }
@@ -80,16 +82,28 @@ export function buildSteps(w, items) {
   return steps;
 }
 
+// Côtés (Posturo · rehab)
+export const SIDES = {
+  fr: { '': '', both: 'chaque côté', left: 'côté gauche', right: 'côté droit', alt: 'en alternance' },
+  en: { '': '', both: 'each side', left: 'left side', right: 'right side', alt: 'alternating' },
+};
+export const SIDE_STEP = { fr: { left: 'Côté gauche', right: 'Côté droit', alt: 'En alternance' }, en: { left: 'Left side', right: 'Right side', alt: 'Alternating' } };
+
 // Résumé d'un exercice d'entraînement : « 3 × 12 · 20 kg · repos 60 s »
-export function itemSummary(it, format) {
+export function itemSummary(it, format, lang = 'fr') {
   if (it.is_rest) return fmtDur(it.duration_sec);
   const parts = [];
-  const target = it.duration_sec ? fmtDur(it.duration_sec) : it.reps ? `${it.reps} rép.` : '';
+  const en = lang === 'en';
+  const repsTxt = it.reps ? `${it.reps} ${en ? 'reps' : 'rép.'}` : '';
+  const target = format === 'rehab' && it.reps && it.duration_sec ? `${repsTxt} · ${en ? 'hold' : 'tenir'} ${fmtDur(it.duration_sec)}`
+    : it.duration_sec ? fmtDur(it.duration_sec) : repsTxt;
   if (format !== 'circuit' && it.sets > 1) parts.push(`${it.sets} × ${target || '—'}`);
   else if (target) parts.push(target);
+  if (format === 'rehab' && it.side) parts.push(SIDES[en ? 'en' : 'fr'][it.side] || '');
+  if (format === 'rehab' && it.tempo) parts.push(`tempo ${it.tempo}`);
   if (it.weight) parts.push(it.weight);
-  if (it.rest_sec) parts.push(`repos ${fmtDur(it.rest_sec)}`);
-  return parts.join(' · ');
+  if (it.rest_sec) parts.push(`${en ? 'rest' : 'repos'} ${fmtDur(it.rest_sec)}`);
+  return parts.filter(Boolean).join(' · ');
 }
 
 // Durée estimée (minutes) : travail chronométré + repos + ~3 s par répétition
@@ -97,7 +111,11 @@ export function estimate(w, items) {
   let sec = 0;
   for (const st of buildSteps(w, items)) {
     if (st.type === 'rest') sec += st.sec;
-    else sec += 10 + (st.item.duration_sec || Math.max(25, (parseInt(st.item.reps, 10) || 10) * 4));
+    else {
+      const reps = parseInt(st.item.reps, 10) || 0;
+      if (w.format === 'rehab' && reps && st.item.duration_sec) sec += 10 + reps * (st.item.duration_sec + 2);
+      else sec += 10 + (st.item.duration_sec || Math.max(25, (reps || 10) * 4));
+    }
   }
   return Math.max(1, Math.round(sec / 60));
 }

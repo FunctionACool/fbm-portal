@@ -56,6 +56,10 @@ En **SQL Editor → New query**, pega `supabase/migration-008-fiches-sans-compte
 
 Después de la 1h, pega `supabase/migration-009-modifier-courriel.sql` y pulsa **Run**. Permite cambiar el correo y el teléfono de cualquier cliente desde Infos. Si el cliente ya tiene cuenta, su correo de conexión también cambia (mantiene su contraseña).
 
+### 1j. Entrenamientos Posturo · Rehab
+
+Pega `supabase/migration-010-posturo-rehab.sql` y pulsa **Run**. Activa el tercer tipo de entrenamiento (Posturo · Rehab) con lado (cada lado, izquierdo, derecho, alterno), tempo, mantenimiento y dolor antes / después de la sesión.
+
 ### 2. Publicar (GitHub Pages)
 1. Sube estos archivos a un repositorio (p. ej. `FunctionACool/fbm-portal`).
 2. **Settings → Pages**: Source = *Deploy from a branch*, rama `main`, carpeta `/ (root)`.

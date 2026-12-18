@@ -1,9 +1,9 @@
 // Portail client · Functional Body Method
-import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612171207';
-import { BOOKING_URL } from './config.js?v=202612171207';
-import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn } from './workouts.js?v=202612171207';
-import { monthGrid, groupSets, progression, perfPanel, exerciseNames, fmtW } from './calendar.js?v=202612171207';
-import { startPsy } from './psy.js?v=202612171207';
+import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612181205';
+import { BOOKING_URL } from './config.js?v=202612181205';
+import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn, SIDE_STEP } from './workouts.js?v=202612181205';
+import { monthGrid, groupSets, progression, perfPanel, exerciseNames, fmtW } from './calendar.js?v=202612181205';
+import { startPsy } from './psy.js?v=202612181205';
 
 // Fond de l'écran de connexion : « Flux » animé par défaut.
 // Aperçus possibles : ?fond=psy, ?fond=iris, ?fond=photo.
@@ -597,6 +597,8 @@ const WT = {
     quitQ: 'Quitter cet entraînement ? Il ne sera pas enregistré.', paused: 'En pause', step: (i, n) => `Étape ${i}/${n}`,
     finished: 'Entraînement terminé', total: 'Temps total', vsLast: 'par rapport à la dernière fois', faster: 'plus rapide', slower: 'plus lent', first: 'Première fois : c’est votre temps de référence.',
     effortQ: 'Effort ressenti (1 = facile, 10 = maximal)', pain2: 'Douleur (0 à 10)', weightsQ: 'Charges utilisées (facultatif)', notesQ: 'Commentaire pour Andrés (facultatif)',
+    rehab: 'Posturo · Rehab', hold: 'tenir', tempo: 'Tempo', painBefore: 'Douleur avant la séance (0 à 10)', painAfter: 'Douleur maintenant (0 à 10)',
+    rehabDone: 'Séance terminée', rehabMsg: 'Bravo pour votre régularité : c’est elle qui fait la différence.', holdEach: (d) => `tenir ${d} à chaque répétition`,
     saveWk: 'Enregistrer', saved: 'Bravo ! Entraînement enregistré.', resumeRun: 'Reprendre l’entraînement en cours', reps: 'rép.', plus15: '+15 s', ofPlan: 'du plan', painWord: 'douleur',
   },
   en: {
@@ -608,10 +610,15 @@ const WT = {
     quitQ: 'Quit this workout? It will not be saved.', paused: 'Paused', step: (i, n) => `Step ${i}/${n}`,
     finished: 'Workout complete', total: 'Total time', vsLast: 'compared with last time', faster: 'faster', slower: 'slower', first: 'First time: this is your reference time.',
     effortQ: 'Perceived effort (1 = easy, 10 = max)', pain2: 'Pain (0 to 10)', weightsQ: 'Weights used (optional)', notesQ: 'Comment for Andrés (optional)',
+    rehab: 'Posture · Rehab', hold: 'hold', tempo: 'Tempo', painBefore: 'Pain before the session (0 to 10)', painAfter: 'Pain now (0 to 10)',
+    rehabDone: 'Session complete', rehabMsg: 'Well done for staying consistent: that is what makes the difference.', holdEach: (d) => `hold ${d} on each rep`,
     saveWk: 'Save', saved: 'Well done! Workout saved.', resumeRun: 'Resume workout in progress', reps: 'reps', plus15: '+15 s', ofPlan: 'of plan', painWord: 'pain',
   },
 };
 const w = (k, ...a) => { const v = WT[S.lang][k]; return typeof v === 'function' ? v(...a) : v; };
+const fmtLabel = (wk) => (wk.format === 'circuit' ? w('circuit', wk.rounds) : wk.format === 'rehab' ? w('rehab') : w('series'));
+// En rehab, « 10 rép. × tenir 5 s » se valide à la main ; le maintien seul (30 s) est chronométré
+const timedSec = (wk, it) => (it.duration_sec && !(wk.format === 'rehab' && it.reps) ? it.duration_sec : 0);
 const itName = (it) => (it.exercises ? exName(it.exercises) : '') || it.name || '—';
 const cwById = (id) => S.cws.find((x) => x.id === id);
 const sessionsOf = (cw) => S.wsessions.filter((s) => s.workout_id === cw.workout_id);
@@ -627,7 +634,7 @@ function workoutsSection() {
     const best = hist.length ? Math.min(...hist.map((x) => x.duration_sec)) : null;
     const badge = st.doneToday ? `<span class="tag">${w('doneTodayBadge')}</span>` : st.todayPlanned ? `<span class="tag tag-today">${w('todayBadge')}</span>` : '';
     return `<article class="card stack wk-card" style="gap:10px">
-      <div class="row"><span class="eyebrow">${wk.format === 'circuit' ? w('circuit', wk.rounds) : w('series')} · ${w('est', estimate(wk, wk.workout_items || []))}</span>${badge}</div>
+      <div class="row"><span class="eyebrow">${fmtLabel(wk)} · ${w('est', estimate(wk, wk.workout_items || []))}</span>${badge}</div>
       <strong style="font:600 20px/1.2 Saira,sans-serif">${esc(wk.title)}</strong>
       <span class="small muted">${w('plan', st.week, st.weeks, st.done, st.planned)}${best !== null ? ` · ${w('best')} ${fmtDur(best)}` : ''}</span>
       <div class="planbar"><div style="width:${st.planned ? Math.min(100, Math.round((st.done / st.planned) * 100)) : 0}%"></div></div>
@@ -645,18 +652,18 @@ function viewWorkout(cwId) {
   const st = planStats(cw, S.wsessions);
   const hist = sessionsOf(cw);
   const rows = items.map((it, i) => `<div class="lrow" style="cursor:default">${wk.format === 'circuit' && it.color ? `<span class="dot" style="background:${it.color};width:14px;height:14px"></span>` : `<span class="num" style="font:700 18px Saira,sans-serif;color:var(--blue);width:26px">${two(i + 1)}</span>`}
-      <span style="flex:1;min-width:0"><strong>${esc(itName(it))}</strong><br><span class="small muted">${esc(itemSummary(it, wk.format))}</span>
+      <span style="flex:1;min-width:0"><strong>${esc(itName(it))}</strong><br><span class="small muted">${esc(itemSummary(it, wk.format, S.lang))}</span>
       ${it.notes ? `<br><span class="small" style="color:var(--ink)">${esc(it.notes)}</span>` : ''}</span></div>`).join('');
   const histRows = hist.map((h, i) => {
     const prev = hist[i + 1];
     const d = prev ? h.duration_sec - prev.duration_sec : null;
     return `<div class="lrow" style="cursor:default"><span style="flex:1"><strong>${fmtDur(h.duration_sec)}</strong>
       ${d !== null && d !== 0 ? `<span class="small" style="color:${d < 0 ? 'var(--blue)' : 'var(--warn)'}"> ${fmtDelta(d)}</span>` : ''}<br>
-      <span class="small muted">${fmtDate(h.finished_at, { weekday: 'short', day: 'numeric', month: 'short' })}${h.effort ? ` · effort ${h.effort}/10` : ''}${h.pain !== null && h.pain !== undefined ? ` · ${w('painWord')} ${h.pain}/10` : ''}</span></span></div>`;
+      <span class="small muted">${fmtDate(h.finished_at, { weekday: 'short', day: 'numeric', month: 'short' })}${h.effort ? ` · effort ${h.effort}/10` : ''}${h.pain_before !== null && h.pain_before !== undefined ? ` · ${w('painWord')} ${h.pain_before} → ${h.pain ?? '—'}/10` : h.pain !== null && h.pain !== undefined ? ` · ${w('painWord')} ${h.pain}/10` : ''}</span></span></div>`;
   }).join('');
   return `<div class="hero dark stack" style="gap:14px">
       <div class="row" style="flex-wrap:nowrap"><button class="iconbtn" id="b-back-home" aria-label="${t('back')}">${ICON_BACK}</button><span class="small" style="color:var(--muted-dark)">${w('plan', st.week, st.weeks, st.done, st.planned)}</span></div>
-      <p class="eyebrow">${wk.format === 'circuit' ? w('circuit', wk.rounds) : w('series')} · ${w('est', estimate(wk, items))}</p>
+      <p class="eyebrow">${fmtLabel(wk)} · ${w('est', estimate(wk, items))}</p>
       <h1 style="font-size:30px;line-height:1.1">${esc(wk.title)}</h1>
       ${wk.description ? `<p style="margin:0;color:var(--muted-dark);line-height:1.5;white-space:pre-line">${esc(wk.description)}</p>` : ''}
       <button class="btn" data-go="${cw.id}" style="margin-top:6px">${w('go')}</button></div>
@@ -702,8 +709,9 @@ function startRun(cwId) {
   saveRun(); tone(440, 1); keepAwake();
   location.hash = 'run';
 }
+function stepSec(st) { const cw = RUN && cwById(RUN.cwId); return st.type === 'rest' ? st.sec : timedSec(cw?.workouts || {}, st.item); }
 function stepRemaining(st) {
-  const sec = st.type === 'rest' ? st.sec : st.item.duration_sec;
+  const sec = stepSec(st);
   if (!sec) return null;
   return sec + RUN.bonus / 1000 - (activeMs() - RUN.stepStart) / 1000;
 }
@@ -727,7 +735,7 @@ function ensureTick() {
     const rem = stepRemaining(st);
     if (rem === null) return;
     const c = document.getElementById('run-count'); if (c) c.textContent = fmtDur(Math.ceil(Math.max(0, rem)), true);
-    const total = (st.type === 'rest' ? st.sec : st.item.duration_sec) + RUN.bonus / 1000;
+    const total = stepSec(st) + RUN.bonus / 1000;
     const ring = document.getElementById('run-ring'); if (ring) ring.style.strokeDashoffset = String(565.5 * (1 - Math.max(0, rem) / total));
     if (rem <= 3.05 && rem > 2.8 && !st._b3) { st._b3 = 1; beepCount(); }
     if (rem <= 2.05 && rem > 1.8 && !st._b2) { st._b2 = 1; beepCount(); }
@@ -759,8 +767,8 @@ function viewRun() {
     <div class="runbar"><div style="width:${Math.round((RUN.idx / STEPS.length) * 100)}%"></div></div>`;
   const rem = stepRemaining(st);
   const bg = wk.format === 'circuit' ? (st.color || (st.type === 'rest' ? '' : '')) : '';
-  const wrapAttr = bg ? `class="runwrap colored" style="--stepbg:${bg};--stepink:${inkOn(bg)}"` : 'class="runwrap dark"';
-  const ring = (label) => `<div class="ringbig"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="90" class="bgc"/><circle id="run-ring" cx="100" cy="100" r="90" class="fg" stroke-dasharray="565.5" stroke-dashoffset="${565.5 * (1 - Math.max(0, rem) / ((st.type === 'rest' ? st.sec : st.item.duration_sec) + RUN.bonus / 1000))}"/></svg>
+  const wrapAttr = bg ? `class="runwrap colored" style="--stepbg:${bg};--stepink:${inkOn(bg)}"` : `class="runwrap dark${wk.format === 'rehab' ? ' rehab' : ''}"`;
+  const ring = (label) => `<div class="ringbig"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="90" class="bgc"/><circle id="run-ring" cx="100" cy="100" r="90" class="fg" stroke-dasharray="565.5" stroke-dashoffset="${565.5 * (1 - Math.max(0, rem) / (stepSec(st) + RUN.bonus / 1000))}"/></svg>
       <div class="ringtxt"><div id="run-count">${fmtDur(Math.ceil(Math.max(0, rem)), true)}</div><div class="small" style="color:var(--muted-dark)">${label}</div></div></div>`;
   if (st.type === 'rest') {
     return `<div ${wrapAttr}>${top}
@@ -774,23 +782,26 @@ function viewRun() {
   const url = path && S.videoUrls[path];
   if (path && !url) loadVideoPath(path);
   const label = wk.format === 'circuit' ? w('round', st.round, st.rounds) : w('set', st.set, st.sets);
-  const target = it.duration_sec ? '' : `<div class="runtarget">${esc(it.reps || '—')} <span>${w('reps')}</span></div>`;
+  const timed = timedSec(wk, it);
+  const target = timed ? '' : `<div class="runtarget">${esc(it.reps || '—')} <span>${w('reps')}</span>${wk.format === 'rehab' && it.duration_sec ? `<small>${w('holdEach', fmtDur(it.duration_sec))}</small>` : ''}</div>`;
+  const sideTxt = wk.format === 'rehab' && st.side ? SIDE_STEP[S.lang][st.side] : '';
   const nxt = STEPS.slice(RUN.idx + 1).find((x) => x.type === 'work');
   return `<div ${wrapAttr}>${top}
     ${url ? `<div class="runvideo"><video src="${esc(url)}" autoplay muted loop playsinline></video></div>` : ''}
     <div class="stack" style="gap:12px;padding:22px;flex:1;${url ? '' : 'justify-content:center'}">
       <p class="eyebrow">${label} · ${two(st.pos)}/${two(st.count)}</p>
       <h1 style="font-size:30px;line-height:1.1">${esc(itName(it))}</h1>
-      ${it.duration_sec ? ring(RUN.pausedAt ? w('paused') : '') : target}
-      <div class="row" style="justify-content:flex-start;gap:8px">${it.weight ? `<span class="chip">${esc(it.weight)}</span>` : ''}${it.rest_sec ? `<span class="chip" style="background:rgba(255,255,255,.08);color:#c9d0e4">${w('rest')} ${fmtDur(it.rest_sec)}</span>` : ''}</div>
+      ${sideTxt ? `<span class="sidebadge">${esc(sideTxt)}</span>` : ''}
+      ${timed ? ring(RUN.pausedAt ? w('paused') : '') : target}
+      <div class="row" style="justify-content:flex-start;gap:8px">${wk.format === 'rehab' && it.tempo ? `<span class="chip">${w('tempo')} ${esc(it.tempo)}</span>` : ''}${it.weight ? `<span class="chip">${esc(it.weight)}</span>` : ''}${it.rest_sec ? `<span class="chip" style="background:rgba(255,255,255,.08);color:#c9d0e4">${w('rest')} ${fmtDur(it.rest_sec)}</span>` : ''}</div>
       ${it.notes ? `<p style="margin:0;color:var(--muted-dark);line-height:1.5">${esc(it.notes)}</p>` : ''}
-      ${nxt ? `<p class="small" style="margin:0;color:#8d97b5">${w('next')} : ${esc(itName(nxt.item))}</p>` : ''}
+      ${nxt ? `<p class="small" style="margin:0;color:#8d97b5">${w('next')} : ${esc(itName(nxt.item))}${wk.format === 'rehab' && nxt.side ? ` · ${esc(SIDE_STEP[S.lang][nxt.side] || '')}` : ''}</p>` : ''}
     </div>
-    <div class="runact">${it.duration_sec ? `<button class="btn" data-next style="flex:1">${w('skip')}</button>` : `<button class="btn" data-next style="flex:1;height:60px;font-size:18px">${wk.format === 'circuit' ? w('doneStep') : w('doneSet')} ✓</button>`}</div></div>`;
+    <div class="runact">${timed ? `<button class="btn" data-next style="flex:1">${w('skip')}</button>` : `<button class="btn" data-next style="flex:1;height:60px;font-size:18px">${wk.format === 'circuit' ? w('doneStep') : w('doneSet')} ✓</button>`}</div></div>`;
 }
 
 // ---------- Fin de l'entraînement ----------
-const DONE = { effort: null, pain: null };
+const DONE = { effort: null, pain: null, painb: null };
 function viewDone() {
   const cw = RUN && cwById(RUN.cwId);
   if (!cw) { location.hash = ''; return viewHome(); }
@@ -810,15 +821,17 @@ function viewDone() {
     : `<p style="margin:0;color:var(--muted-dark)">${w('first')}</p>`;
   const scale = (key, from, to) => `<div class="pain" style="grid-template-columns:repeat(${to - from + 1}, minmax(0,1fr))">${Array.from({ length: to - from + 1 }, (_, i) => from + i)
     .map((n) => `<button type="button" data-${key}="${n}" aria-pressed="${DONE[key] === n}">${n}</button>`).join('')}</div>`;
-  const weights = items.map((it) => `<div class="row" style="flex-wrap:nowrap;gap:10px"><label for="wt-${it.id}" style="flex:1;font-size:14px">${esc(itName(it))}</label>
+  const rehab = wk.format === 'rehab';
+  const weights = rehab ? '' : items.map((it) => `<div class="row" style="flex-wrap:nowrap;gap:10px"><label for="wt-${it.id}" style="flex:1;font-size:14px">${esc(itName(it))}</label>
       <input class="input" id="wt-${it.id}" data-wt="${it.id}" value="${esc(it.weight)}" placeholder="kg" style="width:110px;height:44px"></div>`).join('');
   return `<div class="hero dark stack" style="gap:12px;align-items:flex-start">
-      <p class="eyebrow">${w('finished')}</p><h1 style="font-size:28px;line-height:1.1">${esc(wk.title)}</h1>
+      <p class="eyebrow">${rehab ? w('rehabDone') : w('finished')}</p><h1 style="font-size:28px;line-height:1.1">${esc(wk.title)}</h1>
       <div class="runtotal" style="font-size:54px">${fmtDur(RUN.duration, true)}</div>
-      <span class="small" style="color:var(--muted-dark)">${w('total')}</span>${cmp}</div>
+      <span class="small" style="color:var(--muted-dark)">${w('total')}</span>${rehab ? `<p style="margin:0;color:var(--muted-dark)">${w('rehabMsg')}</p>` : cmp}</div>
     <form id="f-wkdone" class="section stack" style="gap:18px;padding-bottom:40px">
       <div class="card stack"><strong>${w('effortQ')}</strong>${scale('effort', 1, 10)}</div>
-      <div class="card stack"><strong>${w('pain2')}</strong>${scale('pain', 0, 10)}</div>
+      ${rehab ? `<div class="card stack"><strong>${w('painBefore')}</strong>${scale('painb', 0, 10)}</div>` : ''}
+      <div class="card stack"><strong>${rehab ? w('painAfter') : w('pain2')}</strong>${scale('pain', 0, 10)}</div>
       ${weights ? `<div class="card stack"><strong>${w('weightsQ')}</strong>${weights}</div>` : ''}
       <div class="card stack"><label for="wk-notes"><strong>${w('notesQ')}</strong></label><textarea class="input" id="wk-notes"></textarea></div>
       ${msgBox()}
@@ -834,10 +847,12 @@ async function saveWorkout(f) {
     started_at: new Date(RUN.startedAt).toISOString(), finished_at: new Date(RUN.finishedAt || Date.now()).toISOString(),
     duration_sec: RUN.duration, effort: DONE.effort, pain: DONE.pain, notes: f.querySelector('#wk-notes').value.trim(), results,
   };
-  const { data, error } = await sb.from('workout_sessions').insert(row).select().single();
+  if (cw.workouts?.format === 'rehab' && DONE.painb !== null) row.pain_before = DONE.painb;
+  let { data, error } = await sb.from('workout_sessions').insert(row).select().single();
+  if (error && /pain_before/.test(error.message)) { delete row.pain_before; ({ data, error } = await sb.from('workout_sessions').insert(row).select().single()); }
   if (error) { S.msg = `${t('error')} (${error.message})`; S.err = true; return render(); }
   S.wsessions.unshift(data);
-  RUN = null; saveRun(); DONE.effort = DONE.pain = null;
+  RUN = null; saveRun(); DONE.effort = DONE.pain = DONE.painb = null;
   S.msg = w('saved'); S.err = false;
   location.hash = `wk/${cw.id}`;
 }
@@ -875,6 +890,7 @@ function workoutClick(b) {
   if (b.hasAttribute('data-preview-close')) { RUN = null; saveRun(); location.href = 'coach.html'; return true; }
   if (b.hasAttribute('data-preview-again')) { startRun('preview'); return true; }
   if (b.dataset.effort !== undefined) { DONE.effort = +b.dataset.effort; render(); return true; }
+  if (b.dataset.painb !== undefined) { DONE.painb = +b.dataset.painb; render(); return true; }
   if (b.dataset.pain !== undefined && location.hash === '#wkdone') { DONE.pain = +b.dataset.pain; render(); return true; }
   return false;
 }
