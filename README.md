@@ -64,6 +64,12 @@ Pega `supabase/migration-010-posturo-rehab.sql` y pulsa **Run**. Activa el terce
 
 Pega `supabase/migration-011-videos-clients.sql` y pulsa **Run**. Crea el espacio privado « client-videos » (50 MB máx. por archivo) y la pestaña Vidéos del perfil: subes videos desde la galería del teléfono, el cliente ve solo los suyos marcados como visibles.
 
+### 1l. Recordatorios (notificaciones push)
+
+1. Pega `supabase/migration-012-rappels.sql` y pulsa **Run**.
+2. En el panel: perfil de un cliente → **Rappels** → **Configurer les notifications** y sigue los 5 pasos (claves, función `notify`, secretos, programación cada 15 min, prueba).
+3. El código de la función está en `supabase/functions/notify/index.ts` (generado por `sh tools/build-notify.sh` a partir de `webpush.js`, `core.js` y `handler.js`).
+
 ### 2. Publicar (GitHub Pages)
 1. Sube estos archivos a un repositorio (p. ej. `FunctionACool/fbm-portal`).
 2. **Settings → Pages**: Source = *Deploy from a branch*, rama `main`, carpeta `/ (root)`.

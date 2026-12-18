@@ -1,9 +1,11 @@
 // Panneau coach · Functional Body Method (mobile d'abord, français)
-import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612181219';
-import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612181219';
-import { monthGrid, groupSets, progression, perfPanel, fmtMetric, exerciseNames, fmtW, COMMON_LIFTS } from './calendar.js?v=202612181219';
-import { BOOKING_URL } from './config.js?v=202612181219';
-import { MAX_UPLOAD, canCompress, compressVideo, uploadWithProgress, signedUrls } from './video-tools.js?v=202612181219';
+import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612181241';
+import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612181241';
+import { monthGrid, groupSets, progression, perfPanel, fmtMetric, exerciseNames, fmtW, COMMON_LIFTS } from './calendar.js?v=202612181241';
+import { BOOKING_URL } from './config.js?v=202612181241';
+import { registerSW, enablePush, pushState } from './push.js?v=202612181241';
+import { SUPABASE_URL } from './config.js?v=202612181241';
+import { MAX_UPLOAD, canCompress, compressVideo, uploadWithProgress, signedUrls } from './video-tools.js?v=202612181241';
 
 const el = document.getElementById('app');
 const dlg = document.getElementById('dlg');
@@ -54,6 +56,8 @@ async function loadBase() {
     sb.from('client_workouts').select('id, client_id, workout_id, active'),
     sb.from('workout_sessions').select('id', { count: 'exact', head: true }).gte('finished_at', since7),
   ]);
+  const vp = await sb.from('app_settings').select('value').eq('key', 'vapid_public').maybeSingle();
+  S.vapidPub = vp.error ? null : (vp.data?.value || null);
   S.needMig5 = (wk.data || []).length > 0 && !('client_id' in wk.data[0]);
   S.workouts = (wk.data || []).filter((x) => !x.client_id); S.allPlans = pl.data || []; S.weekWk = ws.count || 0;
   S.wkMissing = !!wk.error;
@@ -100,6 +104,7 @@ async function loadClient(id) {
   const xn = await sb.from('session_exercise_notes').select('*').eq('client_id', id);
   S.exnotes = xn.error ? [] : (xn.data || []);
   await loadClientVideos(id, false);
+  await loadNotifs(id);
   render();
 }
 
@@ -225,9 +230,9 @@ function viewClient() {
   const c = S.clients.find((x) => x.id === S.selected);
   if (!c) { S.view = 'clients'; return viewClients(); }
   const st = clientStats(c.id, S.logs);
-  const tabs = [['wk', 'Entraîn.'], ['exos', 'Exercices'], ['notes', 'Notes'], ['sessions', 'Calendrier'], ['videos', 'Vidéos'], ['progress', 'Progrès'], ['infos', 'Infos']]
+  const tabs = [['wk', 'Entraîn.'], ['exos', 'Exercices'], ['notes', 'Notes'], ['sessions', 'Calendrier'], ['videos', 'Vidéos'], ['notifs', 'Rappels'], ['progress', 'Progrès'], ['infos', 'Infos']]
     .map(([k, l]) => `<button data-ctab="${k}" ${S.ctab === k ? 'aria-current="page"' : ''}>${l}</button>`).join('');
-  const body = { wk: cWorkouts, notes: cNotes, exos: cExos, sessions: cSessions, videos: cVideos, progress: cProgress, infos: cInfos }[S.ctab](c, st);
+  const body = { wk: cWorkouts, notes: cNotes, exos: cExos, sessions: cSessions, videos: cVideos, notifs: cNotifs, progress: cProgress, infos: cInfos }[S.ctab](c, st);
   return header(esc(c.full_name || c.email), esc(c.programme_title || c.email || (c.pending ? 'Fiche sans compte' : '')), true)
     + `<div class="ctabs">${tabs}</div><div class="section">${msgBox()}${pendingBanner(c)}${body}</div>`;
 }
@@ -352,7 +357,7 @@ function trackNav() {
 
 function render() {
   trackNav();
-  const v = { dash: viewDash, clients: viewClients, client: viewClient, library: viewLibrary, wbuild: viewBuilder, sedit: viewSessionEditor }[S.view] || viewDash;
+  const v = { dash: viewDash, clients: viewClients, client: viewClient, library: viewLibrary, wbuild: viewBuilder, sedit: viewSessionEditor, pushsetup: viewPushSetup }[S.view] || viewDash;
   const fid = ['q', 'lq'].includes(document.activeElement?.id) ? document.activeElement.id : null;
   el.innerHTML = `<div class="app coach-app"><div class="with-tabbar">${v()}</div>${tabBar()}</div>`;
   if (fid) { const q = el.querySelector('#' + fid); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
@@ -483,6 +488,7 @@ el.addEventListener('click', async (ev) => {
   if (b.dataset.view) { S.view = b.dataset.view; S.msg = ''; window.scrollTo(0, 0); return render(); }
   if (b.dataset.ctab) { S.ctab = b.dataset.ctab; S.msg = ''; return render(); }
   if (b.id === 'b-back' && S.view === 'sedit') { if (!confirm('Quitter sans enregistrer ?')) return; S.sedit = null; S.view = 'client'; S.msg = ''; return render(); }
+  if (b.id === 'b-back' && S.view === 'pushsetup') { S.view = S.selected ? 'client' : 'dash'; S.msg = ''; return render(); }
   if (b.id === 'b-back') {
     if (S.view === 'wbuild') { if (!confirm('Quitter sans enregistrer ?')) return; const back = S.wedit?.client_id || S.fromClient; S.wedit = null; S.view = back ? 'client' : 'library'; S.fromClient = false; S.msg = ''; return render(); }
     S.view = 'clients'; S.msg = ''; return render();
@@ -550,6 +556,7 @@ el.addEventListener('click', async (ev) => {
     await sb.from('sessions').delete().eq('id', b.dataset.delSession);
     return loadClient(S.selected);
   }
+  if (notifClick(b)) return;
   if (b.dataset.cvvis) return toggleVideo(b.dataset.cvvis);
   if (b.dataset.cvdel) return deleteVideo(b.dataset.cvdel);
   if (b.dataset.inviteClient) return inviteClient(S.clients.find((x) => x.id === b.dataset.inviteClient));
@@ -635,6 +642,7 @@ el.addEventListener('submit', async (ev) => {
     return loadBase();
   }
   if (f.id === 'f-cvideo') { await uploadClientVideos(f); return; }
+  if (['f-cpriv', 'f-nset', 'f-nmsg', 'f-nsend'].includes(f.id)) { await notifSubmit(f); if (btn) btn.disabled = false; return; }
   if (f.id === 'f-pendmail') {
     const email = f.email.value.trim().toLowerCase();
     const c = S.clients.find((x) => x.id === S.selected);
@@ -791,6 +799,7 @@ dlg.addEventListener('submit', async (ev) => {
   if (!session) { location.href = 'index.html'; return; }
   const { data: me } = await sb.from('profiles').select('is_coach').eq('id', session.user.id).maybeSingle();
   if (!me?.is_coach) { el.innerHTML = '<p class="msg err" style="margin:24px">Accès réservé au coach. <a href="index.html">Retour au portail</a></p>'; return; }
+  S.coachId = session.user.id;
   await loadBase();
 })();
 
@@ -1576,4 +1585,247 @@ async function deleteVideo(id) {
   const { error } = await sb.from('client_videos').delete().eq('id', id);
   if (error) return flash(`Erreur : ${error.message}`, true);
   S.cvideos = S.cvideos.filter((x) => x.id !== id); S.msg = 'Vidéo supprimée.'; S.err = false; render();
+}
+
+// =====================================================================
+// Rappels personnalisés (notifications push)
+// =====================================================================
+Object.assign(S, { npriv: null, nset: null, nmsgs: [], nsubs: 0, nlog: [], needMig12: false, setupKeys: null, coachPush: null, nPreview: '' });
+registerSW();
+
+async function loadNotifs(id) {
+  const [pv, st, ms, sc, lg] = await Promise.all([
+    sb.from('client_private').select('*').eq('client_id', id).maybeSingle(),
+    sb.from('notif_settings').select('*').eq('client_id', id).maybeSingle(),
+    sb.from('notif_messages').select('*').or(`client_id.eq.${id},client_id.is.null`).order('created_at', { ascending: false }),
+    sb.from('push_subscriptions').select('id', { count: 'exact', head: true }).eq('user_id', id),
+    sb.from('notif_log').select('*').eq('client_id', id).order('sent_at', { ascending: false }).limit(15),
+  ]);
+  S.needMig12 = !!(pv.error || st.error);
+  S.npriv = pv.data || null; S.nset = st.data || null; S.nmsgs = ms.data || []; S.nsubs = sc.count || 0; S.nlog = lg.data || [];
+}
+
+const NKIND = { workout: 'Entraînements', rehab: 'Posturo · Rehab', any: 'Tous', manual: 'Envoi manuel' };
+const NIDEAS = [
+  '{prénom}, 10 minutes pour « {programme} » et la journée est gagnée 💪',
+  '{prénom}, ton corps te remerciera ce soir. « {programme} » t’attend 🙏',
+  'Petit rappel amical, {prénom} : la régularité bat la perfection. On y va ?',
+  '{prénom}, pense à ton objectif : chaque séance t’en rapproche 🔥',
+];
+const nameFor = (c) => (S.npriv?.nickname || '').trim() || first(c);
+const fillMsg = (txt, c) => String(txt || '').replace(/\{(prénom|prenom|name|nom)\}/gi, nameFor(c)).replace(/\{(programme|program|entraînement|entrainement)\}/gi, 'Rehab épaule').trim();
+
+function cNotifs(c) {
+  if (S.needMig12) return '<p class="msg err">Action requise : exécutez le SQL « migration-012 » dans Supabase pour activer les rappels.</p>';
+  const nm = esc(nameFor(c));
+  const st = { workout_on: true, workout_times: ['12:00'], rehab_on: true, rehab_times: ['08:00'], only_if_not_done: true, ...(S.nset || {}) };
+  const t2 = (arr, i) => esc((arr || [])[i] || '');
+  const kinds = S.cplans.filter((p) => p.active).map((p) => (p.workouts?.format === 'rehab' ? 'rehab' : 'workout'));
+  const mine = S.nmsgs.filter((m) => m.client_id === c.id);
+  const msgRow = (m) => `<div class="nmsg ${m.active ? '' : 'off'}">
+      <div class="row" style="gap:8px;flex-wrap:nowrap;align-items:flex-start"><span class="tag ${m.kind === 'rehab' ? 'tag-rehab' : ''}">${NKIND[m.kind]}</span>
+        <span class="small muted" style="flex:1;text-align:right">${m.last_used_at ? `envoyé le ${fmtDate(m.last_used_at, { day: 'numeric', month: 'short' })}` : 'jamais envoyé'}</span></div>
+      ${m.title ? `<strong>${esc(m.title)}</strong>` : ''}<p style="margin:0;line-height:1.5">${esc(m.body)}</p>
+      <div class="row" style="gap:8px;justify-content:flex-end"><button class="btn outline small" data-nmtoggle="${m.id}">${m.active ? 'Mettre en pause' : 'Réactiver'}</button>
+        <button class="btn danger small" data-nmdel="${m.id}">Supprimer</button></div></div>`;
+  const status = !S.vapidPub
+    ? `<div class="card stack pend-card" style="gap:10px"><strong>Activez d’abord les notifications (une seule fois)</strong>
+        <p class="small muted" style="margin:0;line-height:1.5">Quelques étapes dans Supabase, guidées pas à pas. Ensuite, chaque client pourra recevoir vos rappels.</p>
+        <button class="btn small" data-pushsetup>Configurer les notifications</button></div>`
+    : `<div class="card row nstatus" style="gap:12px;flex-wrap:nowrap;justify-content:flex-start"><span class="pend-ico" aria-hidden="true">${S.nsubs ? '🔔' : '🔕'}</span>
+        <span class="small" style="line-height:1.5">${S.nsubs ? `<strong>Rappels activés</strong> sur ${S.nsubs} appareil${S.nsubs > 1 ? 's' : ''} de ${nm}.` : `<strong>${nm} n’a pas encore activé les rappels.</strong> Dans son app : « Activer les rappels » (sur iPhone, l’app doit être ajoutée à l’écran d’accueil).`}</span></div>`;
+  return `${status}
+    <form id="f-cpriv" class="card stack" style="gap:10px">
+      <div class="row"><strong>Ce que je sais de ${nm}</strong><span class="small muted">🔒 vous seulement</span></div>
+      <div class="field"><label for="np-nick">Prénom ou surnom dans les messages</label><input class="input" id="np-nick" value="${esc(S.npriv?.nickname || '')}" placeholder="${esc(first(c))}"></div>
+      <div class="field"><label for="np-int">Goûts, passions, famille, objectifs, ce qui le motive…</label>
+        <textarea class="input" id="np-int" rows="4" placeholder="Fan du Canadien · 2 enfants (Léa et Tom) · veut courir le demi-marathon en mai · aime les défis">${esc(S.npriv?.interests || '')}</textarea></div>
+      <button class="btn outline small" type="submit">Enregistrer</button></form>
+
+    <form id="f-nset" class="card stack" style="gap:12px">
+      <strong>Heures des rappels</strong>
+      <div class="nslot"><label class="chk"><input type="checkbox" id="ns-won" ${st.workout_on ? 'checked' : ''}> <strong>Entraînements</strong> <span class="muted">(Circuit, Gym)</span></label>
+        <div class="row" style="gap:8px;flex-wrap:nowrap"><input class="input" type="time" step="900" id="ns-w1" value="${t2(st.workout_times, 0)}" aria-label="Heure 1"><input class="input" type="time" step="900" id="ns-w2" value="${t2(st.workout_times, 1)}" aria-label="Heure 2 (facultatif)"></div></div>
+      <div class="nslot"><label class="chk"><input type="checkbox" id="ns-ron" ${st.rehab_on ? 'checked' : ''}> <strong>Posturo · Rehab</strong></label>
+        <div class="row" style="gap:8px;flex-wrap:nowrap"><input class="input" type="time" step="900" id="ns-r1" value="${t2(st.rehab_times, 0)}" aria-label="Heure 1"><input class="input" type="time" step="900" id="ns-r2" value="${t2(st.rehab_times, 1)}" aria-label="Heure 2 (facultatif)"></div></div>
+      <label class="chk"><input type="checkbox" id="ns-only" ${st.only_if_not_done ? 'checked' : ''}> Seulement s’il ne l’a pas encore fait</label>
+      <p class="small muted" style="margin:0;line-height:1.5">Le rappel part uniquement les jours prévus dans son plan (onglet Entraîn.), à l’heure de Montréal, au quart d’heure près.${kinds.length ? '' : ` <strong>${nm} n’a encore aucun entraînement actif.</strong>`} Deuxième heure facultative (ex. rehab matin et soir).</p>
+      <button class="btn outline small" type="submit">Enregistrer les heures</button></form>
+
+    <div class="card stack" style="gap:12px">
+      <div class="row"><strong>Mes messages pour ${nm}</strong><span class="small muted">${mine.length} message${mine.length > 1 ? 's' : ''}</span></div>
+      <p class="small muted" style="margin:0;line-height:1.5">Les messages tournent : celui qui n’a pas servi depuis le plus longtemps part en premier. Sans message, un rappel standard est envoyé.</p>
+      ${S.npriv?.interests ? `<p class="exnote-v priv" style="margin:0"><span class="lock">🔒</span>${esc(S.npriv.interests)}</p>` : ''}
+      <form id="f-nmsg" class="stack" style="gap:10px">
+        <div class="segbtns nkind" role="group" aria-label="Pour">${['workout', 'rehab', 'any'].map((k) => `<button type="button" data-nmkind="${k}" aria-pressed="${(S.nKind || 'workout') === k}">${NKIND[k]}</button>`).join('')}</div>
+        <div class="field"><label for="nm-title">Titre (facultatif)</label><input class="input" id="nm-title" maxlength="80" placeholder="Functional Body Method"></div>
+        <div class="field"><label for="nm-body">Message</label><textarea class="input" id="nm-body" rows="3" maxlength="240" required placeholder="{prénom}, le Canadien joue ce soir : « {programme} » avant le match ? 🏒"></textarea></div>
+        <div class="row" style="gap:6px;justify-content:flex-start"><button type="button" class="chipbtn" data-nmins="{prénom}">+ {prénom}</button><button type="button" class="chipbtn" data-nmins="{programme}">+ {programme}</button><button type="button" class="chipbtn" data-nmidea>💡 Idée</button></div>
+        <div class="npreview" id="nm-prev" aria-live="polite">${S.nPreview ? esc(fillMsg(S.nPreview, c)) : '<span class="muted">Aperçu sur son téléphone…</span>'}</div>
+        <button class="btn" type="submit">Ajouter le message</button></form>
+      ${mine.map(msgRow).join('')}
+    </div>
+
+    <form id="f-nsend" class="card stack" style="gap:10px">
+      <strong>Envoyer maintenant</strong>
+      <div class="field"><label for="nx-title">Titre (facultatif)</label><input class="input" id="nx-title" maxlength="80" placeholder="Functional Body Method"></div>
+      <div class="field"><label for="nx-body">Message</label><textarea class="input" id="nx-body" rows="2" maxlength="240" required placeholder="Bonne fête ${nm} ! 🎉"></textarea></div>
+      <button class="btn ink" type="submit" ${S.vapidPub && S.nsubs ? '' : 'disabled'}>Envoyer à ${nm}</button>
+      ${S.vapidPub && !S.nsubs ? `<p class="small muted" style="margin:0">Disponible quand ${nm} aura activé les rappels.</p>` : ''}</form>
+
+    ${S.nlog.length ? `<div class="card stack" style="gap:0"><strong style="margin-bottom:6px">Derniers envois</strong>${S.nlog.map((l) => `<div class="nlog">
+        <span class="small muted">${new Intl.DateTimeFormat('fr-CA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(l.sent_at))} · ${NKIND[l.kind] || l.kind} · ${l.delivered}/${l.devices} appareil${l.devices > 1 ? 's' : ''}</span>
+        <span>${esc(l.body)}</span></div>`).join('')}</div>` : ''}
+    ${S.vapidPub ? '<button class="btn outline small" data-pushsetup style="align-self:flex-start">⚙️ Configuration des notifications</button>' : ''}`;
+}
+
+async function callNotify(body) {
+  const { data, error } = await sb.functions.invoke('notify', { body });
+  if (error) {
+    let msg = error.message;
+    try { const j = await error.context?.json?.(); if (j?.error) msg = j.error; } catch (_) {}
+    if (/Failed to send|not found|404|FunctionsFetchError|FunctionsRelayError/i.test(msg)) msg = 'La fonction « notify » n’est pas encore installée dans Supabase (voir Configurer les notifications).';
+    throw new Error(msg);
+  }
+  return data;
+}
+
+async function notifSubmit(f) {
+  const c = S.clients.find((x) => x.id === S.selected); if (!c) return;
+  const v = (id) => f.querySelector(id)?.value.trim() || '';
+  if (f.id === 'f-cpriv') {
+    const row = { client_id: c.id, nickname: v('#np-nick'), interests: v('#np-int'), updated_at: new Date().toISOString() };
+    const { error } = await sb.from('client_private').upsert(row);
+    if (error) return flash(`Erreur : ${error.message}`, true);
+    S.npriv = row; S.msg = 'Enregistré (visible par vous seulement).'; S.err = false; return render();
+  }
+  if (f.id === 'f-nset') {
+    const times = (a, b) => [v(a), v(b)].filter((x) => /^\d{2}:\d{2}$/.test(x)).filter((x, i, arr) => arr.indexOf(x) === i);
+    const row = { client_id: c.id, workout_on: f.querySelector('#ns-won').checked, workout_times: times('#ns-w1', '#ns-w2'),
+      rehab_on: f.querySelector('#ns-ron').checked, rehab_times: times('#ns-r1', '#ns-r2'), only_if_not_done: f.querySelector('#ns-only').checked, updated_at: new Date().toISOString() };
+    if ((row.workout_on && !row.workout_times.length) || (row.rehab_on && !row.rehab_times.length)) return flash('Indiquez au moins une heure pour chaque type activé.', true);
+    const { error } = await sb.from('notif_settings').upsert(row);
+    if (error) return flash(`Erreur : ${error.message}`, true);
+    S.nset = row; S.msg = 'Heures enregistrées.'; S.err = false; return render();
+  }
+  if (f.id === 'f-nmsg') {
+    const row = { client_id: c.id, kind: S.nKind || 'workout', title: v('#nm-title'), body: v('#nm-body') };
+    if (!row.body) return flash('Écrivez le message.', true);
+    const { data, error } = await sb.from('notif_messages').insert(row).select().single();
+    if (error) return flash(`Erreur : ${error.message}`, true);
+    S.nmsgs = [data || { ...row, id: 'tmp', active: true }, ...S.nmsgs]; S.nPreview = ''; S.msg = 'Message ajouté.'; S.err = false; return render();
+  }
+  if (f.id === 'f-nsend') {
+    const body = v('#nx-body'); if (!body) return flash('Écrivez le message.', true);
+    try {
+      const r = await callNotify({ mode: 'send', client_id: c.id, title: v('#nx-title') || undefined, body: fillMsg(body, c) });
+      S.msg = r.delivered ? `Envoyé sur ${r.delivered} appareil${r.delivered > 1 ? 's' : ''} ✓` : 'Aucun appareil n’a reçu le message (rappels désactivés ?).'; S.err = !r.delivered;
+      await loadNotifs(c.id); return render();
+    } catch (e) { return flash(e.message, true); }
+  }
+}
+
+function notifClick(b) {
+  if (b.hasAttribute('data-pushsetup')) { S.view = 'pushsetup'; S.msg = ''; window.scrollTo(0, 0); render(); pushState().then((st) => { S.coachPush = st; if (S.view === 'pushsetup') render(); }); return true; }
+  if (b.dataset.nmkind) { S.nKind = b.dataset.nmkind; el.querySelectorAll('[data-nmkind]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); return true; }
+  if (b.dataset.nmins || b.hasAttribute('data-nmidea')) {
+    const ta = el.querySelector('#nm-body'); if (!ta) return true;
+    if (b.dataset.nmins) { const p = ta.selectionStart ?? ta.value.length; ta.value = ta.value.slice(0, p) + b.dataset.nmins + ta.value.slice(ta.selectionEnd ?? p); }
+    else { S.nIdea = ((S.nIdea ?? -1) + 1) % NIDEAS.length; ta.value = NIDEAS[S.nIdea]; }
+    ta.focus(); ta.dispatchEvent(new Event('input', { bubbles: true })); return true;
+  }
+  if (b.dataset.nmtoggle) {
+    const m = S.nmsgs.find((x) => x.id === b.dataset.nmtoggle);
+    sb.from('notif_messages').update({ active: !m.active }).eq('id', m.id).then(({ error }) => { if (error) return flash(error.message, true); m.active = !m.active; render(); });
+    return true;
+  }
+  if (b.dataset.nmdel) {
+    if (!confirm('Supprimer ce message ?')) return true;
+    sb.from('notif_messages').delete().eq('id', b.dataset.nmdel).then(({ error }) => { if (error) return flash(error.message, true); S.nmsgs = S.nmsgs.filter((x) => x.id !== b.dataset.nmdel); render(); });
+    return true;
+  }
+  return pushSetupClick(b);
+}
+
+el.addEventListener('input', (ev) => {
+  if (ev.target.id !== 'nm-body') return;
+  S.nPreview = ev.target.value;
+  const c = S.clients.find((x) => x.id === S.selected); const box = el.querySelector('#nm-prev');
+  if (box && c) box.textContent = S.nPreview ? fillMsg(S.nPreview, c) : 'Aperçu sur son téléphone…';
+});
+
+// ---------- Configuration (une seule fois) ----------
+const FN_URL = `${SUPABASE_URL}/functions/v1/notify`;
+const cronSQL = (secret) => `create extension if not exists pg_cron;
+create extension if not exists pg_net;
+select cron.unschedule('fbm-rappels') where exists (select 1 from cron.job where jobname = 'fbm-rappels');
+select cron.schedule('fbm-rappels', '*/15 * * * *', $$
+  select net.http_post(
+    url := '${FN_URL}',
+    headers := '{"Content-Type": "application/json", "x-cron-secret": "${secret}"}'::jsonb,
+    body := '{}'::jsonb
+  );
+$$);`;
+
+function viewPushSetup() {
+  const k = S.setupKeys;
+  const copyRow = (label, val, id) => `<div class="field"><label>${label}</label><div class="row" style="gap:8px;flex-wrap:nowrap">
+      <input class="input mono" id="${id}" value="${esc(val)}" readonly style="height:44px"><button type="button" class="btn outline small" data-copy="${id}">Copier</button></div></div>`;
+  const step = (n, title, body) => `<div class="card stack setup-step" style="gap:10px"><div class="row" style="justify-content:flex-start;gap:10px;flex-wrap:nowrap"><span class="stepnum">${n}</span><strong>${title}</strong></div>${body}</div>`;
+  return header('Notifications', 'Configuration · une seule fois', true) + `<div class="section" style="gap:12px">${msgBox()}
+    ${S.vapidPub && !k ? `<p class="msg">Les clés sont déjà créées. Ne les recréez que si vous recommencez la configuration (les téléphones se réabonneront tout seuls).</p>` : ''}
+    ${step(1, 'Créer les clés', k ? `${copyRow('VAPID_PUBLIC_KEY', k.pub, 'k-pub')}${copyRow('VAPID_PRIVATE_KEY · secrète', k.priv, 'k-priv')}${copyRow('VAPID_SUBJECT', 'mailto:contact@functionalbodymethod.com', 'k-sub')}${copyRow('CRON_SECRET · secret', k.cron, 'k-cron')}
+        <p class="small" style="margin:0;color:var(--warn);line-height:1.5">Ces valeurs ne sont affichées qu’une fois : gardez cette page ouverte jusqu’à l’étape 3. Ne partagez jamais la clé privée ni le CRON_SECRET (pas même avec Claude).</p>`
+      : `<p class="small muted" style="margin:0;line-height:1.5">Les clés sont créées dans votre navigateur. La clé publique est enregistrée dans l’app ; les secrets vont dans Supabase.</p><button type="button" class="btn small" data-genkeys>Créer les clés</button>`)}
+    ${step(2, 'Installer la fonction « notify »', `<ol class="small setup-ol"><li>Supabase → <strong>Edge Functions</strong> → <strong>Deploy a new function</strong> → <strong>Via Editor</strong>.</li>
+        <li>Nom : <code>notify</code>. Effacez le code d’exemple et collez le code copié ci-dessous.</li><li><strong>Deploy</strong>. Puis dans <strong>Details</strong> de la fonction, désactivez <strong>Verify JWT</strong> (« Enforce JWT verification ») et enregistrez.</li></ol>
+        <button type="button" class="btn outline small" data-copyfn>Copier le code de la fonction</button>`)}
+    ${step(3, 'Ajouter les secrets', `<ol class="small setup-ol"><li>Supabase → <strong>Edge Functions</strong> → <strong>Secrets</strong>.</li><li>Ajoutez les 4 valeurs de l’étape 1 (même nom, même valeur), puis <strong>Save</strong>.</li></ol>`)}
+    ${step(4, 'Programmer les rappels (toutes les 15 min)', k ? `<p class="small muted" style="margin:0">Supabase → <strong>SQL Editor</strong> → New query → collez → <strong>Run</strong>.</p>
+        <textarea class="input mono" id="k-sql" rows="9" readonly>${esc(cronSQL(k.cron))}</textarea><button type="button" class="btn outline small" data-copy="k-sql">Copier le SQL</button>`
+      : '<p class="small muted" style="margin:0">Le SQL apparaîtra ici après l’étape 1 (il contient votre CRON_SECRET).</p>')}
+    ${step(5, 'Tester sur votre téléphone', `<p class="small muted" style="margin:0;line-height:1.5">Ouvrez cette page sur votre téléphone (app installée), activez les notifications, puis envoyez-vous un test.</p>
+        <div class="row" style="gap:8px"><button type="button" class="btn small" data-coachpush>${S.coachPush === 'on' ? '🔔 Activées sur cet appareil' : 'Activer sur cet appareil'}</button>
+        <button type="button" class="btn ink small" data-pushtest>M’envoyer un test</button><button type="button" class="btn outline small" data-pushcheck>Vérifier la configuration</button></div>`)}
+  </div>`;
+}
+
+function pushSetupClick(b) {
+  if (b.hasAttribute('data-genkeys')) { genKeys(); return true; }
+  if (b.dataset.copy) { const i = el.querySelector('#' + b.dataset.copy); navigator.clipboard?.writeText(i.value).then(() => { b.textContent = 'Copié ✓'; }, () => { i.select(); }); return true; }
+  if (b.hasAttribute('data-copyfn')) {
+    fetch(`supabase/functions/notify/index.ts?v=${Date.now()}`).then((r) => r.text()).then((code) => navigator.clipboard.writeText(code)).then(() => { b.textContent = 'Code copié ✓'; }, () => flash('Copie impossible : ouvrez supabase/functions/notify/index.ts sur GitHub.', true));
+    return true;
+  }
+  if (b.hasAttribute('data-coachpush')) {
+    enablePush().then(async (ok) => { S.coachPush = await pushState(); S.msg = ok ? 'Notifications activées sur cet appareil.' : 'Impossible d’activer ici (autorisez les notifications, ou utilisez l’app installée).'; S.err = !ok; render(); });
+    return true;
+  }
+  if (b.hasAttribute('data-pushtest')) {
+    callNotify({ mode: 'send', client_id: S.coachId, title: 'Functional Body Method', body: 'Test réussi 🎉 Vos clients recevront leurs rappels comme ceci.' })
+      .then((r) => { S.msg = r.delivered ? 'Test envoyé ✓ Regardez votre téléphone.' : 'La fonction répond, mais aucun appareil de votre compte n’est abonné : touchez « Activer sur cet appareil ».'; S.err = !r.delivered; render(); })
+      .catch((e) => flash(e.message, true));
+    return true;
+  }
+  if (b.hasAttribute('data-pushcheck')) {
+    callNotify({ mode: 'status' }).then((r) => {
+      const okKey = r.publicKey && r.publicKey === S.vapidPub;
+      S.msg = `Fonction installée ✓ · clé privée ${r.vapid ? '✓' : '✗ manquante'} · CRON_SECRET ${r.cron ? '✓' : '✗ manquant'} · clé publique ${okKey ? 'identique ✓' : '✗ différente de celle de l’app'}`;
+      S.err = !(r.vapid && r.cron && okKey); render();
+    }).catch((e) => flash(e.message, true));
+    return true;
+  }
+  return false;
+}
+
+async function genKeys() {
+  if (S.vapidPub && !confirm('Recréer les clés ? Il faudra refaire les étapes 3 et 4.')) return;
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const raw = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+  const b64u = (u) => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const pub = b64u(raw), priv = (await crypto.subtle.exportKey('jwk', kp.privateKey)).d;
+  const cron = [...crypto.getRandomValues(new Uint8Array(24))].map((x) => x.toString(16).padStart(2, '0')).join('');
+  const { error } = await sb.from('app_settings').upsert({ key: 'vapid_public', value: pub });
+  if (error) return flash(/app_settings/.test(error.message) ? 'Exécutez d’abord le SQL « migration-012 » dans Supabase.' : `Erreur : ${error.message}`, true);
+  S.vapidPub = pub; S.setupKeys = { pub, priv, cron }; S.msg = 'Clés créées. Passez aux étapes 2 à 4.'; S.err = false; render();
 }

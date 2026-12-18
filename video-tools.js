@@ -1,6 +1,6 @@
 // Outils vidéo : compression dans le navigateur (720p) et envoi avec barre de progression
-import { sb } from './lib.js?v=202612181219';
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=202612181219';
+import { sb } from './lib.js?v=202612181241';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=202612181241';
 
 export const MAX_UPLOAD = 48 * 1024 * 1024;          // sous la limite de 50 Mo du plan gratuit
 

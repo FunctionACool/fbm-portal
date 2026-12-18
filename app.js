@@ -1,10 +1,11 @@
 // Portail client · Functional Body Method
-import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612181219';
-import { BOOKING_URL } from './config.js?v=202612181219';
-import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn, SIDE_STEP } from './workouts.js?v=202612181219';
-import { monthGrid, groupSets, progression, perfPanel, exerciseNames, fmtW } from './calendar.js?v=202612181219';
-import { startPsy } from './psy.js?v=202612181219';
-import { signedUrls } from './video-tools.js?v=202612181219';
+import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612181241';
+import { BOOKING_URL } from './config.js?v=202612181241';
+import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn, SIDE_STEP } from './workouts.js?v=202612181241';
+import { monthGrid, groupSets, progression, perfPanel, exerciseNames, fmtW } from './calendar.js?v=202612181241';
+import { startPsy } from './psy.js?v=202612181241';
+import { registerSW, pushState, enablePush, disablePush } from './push.js?v=202612181241';
+import { signedUrls } from './video-tools.js?v=202612181241';
 
 // Fond de l'écran de connexion : « Flux » animé par défaut.
 // Aperçus possibles : ?fond=psy, ?fond=iris, ?fond=photo.
@@ -37,6 +38,9 @@ const T = {
     hello: 'Bonjour', today: 'Exercices correctifs du jour', session: "Séance du jour",
     tabExos: 'Exercices', tabNotes: 'Notes', tabSessions: 'Calendrier', tabProgress: 'Progrès',
     notesTitle: 'Notes d’Andrés', noNotes: 'Les notes et conseils d’Andrés apparaîtront ici.',
+    pushTitle: '🔔 Vos rappels', pushText: 'Andrés peut vous envoyer un petit rappel les jours d’entraînement. Vous pourrez les couper à tout moment.', pushOn: 'Activer les rappels',
+    pushIOS: 'Pour recevoir les rappels d’Andrés sur iPhone, ajoutez d’abord l’app à l’écran d’accueil (Partager → « Sur l’écran d’accueil »), puis ouvrez-la depuis l’icône.',
+    pushDenied: 'Les notifications sont bloquées : autorisez-les dans les réglages du navigateur pour recevoir les rappels.', pushActive: '🔔 Rappels activés · Couper', pushOff: '🔕 Activer les rappels', pushDone: 'Rappels activés ✓', pushFail: 'Impossible d’activer les rappels sur cet appareil.',
     myVideos: 'Mes vidéos', allVideos: (n) => `Voir les ${n} vidéos`, lessVideos: 'Voir moins', videoBy: 'Filmée pendant votre séance',
     sessionsTitle: 'Votre calendrier', noSessions: 'Vos séances avec Andrés apparaîtront ici, avec les charges de chaque exercice.', noDay: 'Aucune séance ce jour-là.', myProg: 'Ma progression', noLoads: 'Vos charges apparaîtront ici après vos séances avec Andrés.', nextSession: 'Prochaine séance', at: 'à', set: 'Série',
     progressTitle: 'Votre progression', daysActive: 'Jours actifs (7 j)', streak: 'Série en cours',
@@ -74,6 +78,9 @@ const T = {
     hello: 'Hello', today: "Today's corrective exercises", session: "Today's session",
     tabExos: 'Exercises', tabNotes: 'Notes', tabSessions: 'Calendar', tabProgress: 'Progress',
     notesTitle: 'Notes from Andrés', noNotes: 'Notes and advice from Andrés will appear here.',
+    pushTitle: '🔔 Your reminders', pushText: 'Andrés can send you a short reminder on training days. You can turn them off at any time.', pushOn: 'Turn on reminders',
+    pushIOS: 'To get Andrés’s reminders on iPhone, first add the app to your home screen (Share → “Add to Home Screen”), then open it from the icon.',
+    pushDenied: 'Notifications are blocked: allow them in your browser settings to get reminders.', pushActive: '🔔 Reminders on · Turn off', pushOff: '🔕 Turn on reminders', pushDone: 'Reminders on ✓', pushFail: 'Reminders cannot be turned on on this device.',
     myVideos: 'My videos', allVideos: (n) => `See all ${n} videos`, lessVideos: 'See less', videoBy: 'Filmed during your session',
     sessionsTitle: 'Your calendar', noSessions: 'Your sessions with Andrés will appear here, with the weights for each exercise.', noDay: 'No session on this day.', myProg: 'My progress', noLoads: 'Your weights will appear here after your sessions with Andrés.', nextSession: 'Next session', at: 'at', set: 'Set',
     progressTitle: 'Your progress', daysActive: 'Active days (7 d)', streak: 'Current streak',
@@ -216,6 +223,17 @@ function installCard() {
         <button class="btn outline small" id="b-install-off">${t('later')}</button></div></div></div>`;
 }
 
+function pushCard() {
+  let snooze = 0; try { snooze = +localStorage.getItem('fbm-push-later') || 0; } catch (_) {}
+  if (Date.now() < snooze) return '';
+  if (S.push === 'off') return `<div class="section"><div class="card stack push-card" style="gap:10px">
+      <strong>${t('pushTitle')}</strong><p class="small muted" style="margin:0;line-height:1.5">${t('pushText')}</p>
+      <div class="row" style="justify-content:flex-start;gap:8px"><button class="btn small" data-push-on>${t('pushOn')}</button><button class="btn outline small" data-push-later>${t('later')}</button></div></div></div>`;
+  if (S.push === 'ios-install') return `<div class="section"><div class="card stack push-card" style="gap:8px"><strong>${t('pushTitle')}</strong>
+      <p class="small muted" style="margin:0;line-height:1.5">${t('pushIOS')}</p><div><button class="btn outline small" data-push-later>${t('later')}</button></div></div></div>`;
+  return '';
+}
+
 function tabExos() {
   const p = S.profile;
   const total = S.items.length;
@@ -235,7 +253,7 @@ function tabExos() {
       <div class="today">${ring(done, total)}
         <div class="stack" style="gap:4px"><strong style="font-size:17px">${t('session')}</strong>
         <span class="small" style="color:var(--muted-dark)">${status}</span></div></div>`)
-    + installCard() + workoutsSection() + `<div class="section"><p class="eyebrow" style="margin:0 2px 4px">${t('today')}</p>${S.items.length || !S.cws.length ? list : ''}</div>
+    + (S.msg && location.hash === '' ? `<div class="section">${msgBox()}</div>` : '') + installCard() + pushCard() + workoutsSection() + `<div class="section"><p class="eyebrow" style="margin:0 2px 4px">${t('today')}</p>${S.items.length || !S.cws.length ? list : ''}</div>
     <div class="section">
       <div class="appt">
         <p class="eyebrow">${t('nextAppt')}</p>
@@ -245,6 +263,7 @@ function tabExos() {
     </div>
     <div class="foot">
       ${p.is_coach ? `<a href="coach.html" style="color:var(--blue);font-weight:600">${t('coachPanel')}</a>` : ''}
+      ${S.push === 'on' ? `<button data-push-off>${t('pushActive')}</button>` : S.push === 'off' ? `<button data-push-on>${t('pushOff')}</button>` : S.push === 'denied' ? `<span class="small muted">${t('pushDenied')}</span>` : ''}
       <a href="privacy.html">${t('privacy')}</a>
       <button id="b-logout">${t('logout')}</button>
     </div>`;
@@ -428,6 +447,7 @@ async function loadAll() {
   if (prof.is_coach && PREVIEW) { S.profile = prof; return startPreview(PREVIEW); }
   if (prof.is_coach && !new URLSearchParams(location.search).has('client')) { location.replace('coach.html'); return; }
   S.profile = prof;
+  registerSW(); pushState().then((st) => { S.push = st; render(); }).catch(() => {});
   if (!localStorage.getItem('fbm-lang') && prof.lang) S.lang = prof.lang;
   const { data: items } = await sb.from('assignments')
     .select('id, dose, sort, exercises(id, name_fr, name_en, cue_fr, cue_en, default_dose, video_path)')
@@ -486,6 +506,13 @@ el.addEventListener('click', async (e) => {
   if (b.dataset.pmetric) { S.pMetric = b.dataset.pmetric; return render(); }
   if (b.hasAttribute('data-allvids')) { S.allVids = !S.allVids; return render(); }
   if (b.id === 'b-install' && installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; return render(); }
+  if (b.hasAttribute('data-push-on')) {
+    b.disabled = true;
+    let ok = false; try { ok = await enablePush(); } catch (_) {}
+    S.push = await pushState(); S.msg = ok ? t('pushDone') : (S.push === 'denied' ? t('pushDenied') : t('pushFail')); S.err = !ok; return render();
+  }
+  if (b.hasAttribute('data-push-off')) { await disablePush(); S.push = await pushState(); return render(); }
+  if (b.hasAttribute('data-push-later')) { try { localStorage.setItem('fbm-push-later', String(Date.now() + 7 * 864e5)); } catch (_) {} return render(); }
   if (b.id === 'b-install-off') { try { localStorage.setItem('fbm-install-off', '1'); } catch (_) {} return render(); }
   if (b.dataset.tab) { if (S.tab !== b.dataset.tab) history.pushState({ fbmTab: b.dataset.tab }, ''); S.tab = b.dataset.tab; window.scrollTo(0, 0); return render(); }
   if (b.dataset.open) { S.msg = ''; location.hash = `exo/${b.dataset.open}`; return; }
