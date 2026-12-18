@@ -435,3 +435,14 @@ textarea.exnote.priv { background: #fffbeb; border-color: #f3e3b5; }
 .sidebadge { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 99px; background: #14b8a6; color: #04201d; font: 700 16px Saira, sans-serif; letter-spacing: .04em; }
 .runtarget small { display: block; font-size: 18px; font-weight: 500; color: var(--muted-dark); margin-top: 4px; }
 .tag-rehab { background: #ccfbf1; color: #0f766e; }
+/* Vidéos des clients */
+.sr-only { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.cv-pick { display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 14px 16px; border: 1.5px dashed var(--blue); border-radius: 18px; background: var(--blue-soft); cursor: pointer; }
+.cv-pick:focus-within { outline: 3px solid rgba(20, 106, 251, .35); }
+.cv-ico { flex: none; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: #fff; font-size: 22px; }
+.cv-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.cv-card { padding: 0; overflow: hidden; }
+.cv-card video, .cv-ph { display: block; width: 100%; aspect-ratio: 16 / 10; max-height: 420px; background: #090b18; object-fit: contain; }
+.cv-ph { display: grid; place-items: center; color: #8d97b5; font-size: 14px; }
+@media (min-width: 720px) { .cv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1200px) { .cv-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

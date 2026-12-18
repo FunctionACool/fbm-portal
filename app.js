@@ -1,9 +1,10 @@
 // Portail client · Functional Body Method
-import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612181205';
-import { BOOKING_URL } from './config.js?v=202612181205';
-import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn, SIDE_STEP } from './workouts.js?v=202612181205';
-import { monthGrid, groupSets, progression, perfPanel, exerciseNames, fmtW } from './calendar.js?v=202612181205';
-import { startPsy } from './psy.js?v=202612181205';
+import { sb, configured, esc, localDate, daysAgo, LOGO, WORDMARK, ICON_PLAY, ICON_CHECK, ICON_BACK } from './lib.js?v=202612181219';
+import { BOOKING_URL } from './config.js?v=202612181219';
+import { fmtDur, fmtDelta, planStats, buildSteps, itemSummary, estimate, inkOn, SIDE_STEP } from './workouts.js?v=202612181219';
+import { monthGrid, groupSets, progression, perfPanel, exerciseNames, fmtW } from './calendar.js?v=202612181219';
+import { startPsy } from './psy.js?v=202612181219';
+import { signedUrls } from './video-tools.js?v=202612181219';
 
 // Fond de l'écran de connexion : « Flux » animé par défaut.
 // Aperçus possibles : ?fond=psy, ?fond=iris, ?fond=photo.
@@ -36,6 +37,7 @@ const T = {
     hello: 'Bonjour', today: 'Exercices correctifs du jour', session: "Séance du jour",
     tabExos: 'Exercices', tabNotes: 'Notes', tabSessions: 'Calendrier', tabProgress: 'Progrès',
     notesTitle: 'Notes d’Andrés', noNotes: 'Les notes et conseils d’Andrés apparaîtront ici.',
+    myVideos: 'Mes vidéos', allVideos: (n) => `Voir les ${n} vidéos`, lessVideos: 'Voir moins', videoBy: 'Filmée pendant votre séance',
     sessionsTitle: 'Votre calendrier', noSessions: 'Vos séances avec Andrés apparaîtront ici, avec les charges de chaque exercice.', noDay: 'Aucune séance ce jour-là.', myProg: 'Ma progression', noLoads: 'Vos charges apparaîtront ici après vos séances avec Andrés.', nextSession: 'Prochaine séance', at: 'à', set: 'Série',
     progressTitle: 'Votre progression', daysActive: 'Jours actifs (7 j)', streak: 'Série en cours',
     days: (n) => `${n} jour${n > 1 ? 's' : ''}`, doneMonth: 'Exercices faits (30 j)', avgPain: 'Douleur moyenne (7 j)',
@@ -72,6 +74,7 @@ const T = {
     hello: 'Hello', today: "Today's corrective exercises", session: "Today's session",
     tabExos: 'Exercises', tabNotes: 'Notes', tabSessions: 'Calendar', tabProgress: 'Progress',
     notesTitle: 'Notes from Andrés', noNotes: 'Notes and advice from Andrés will appear here.',
+    myVideos: 'My videos', allVideos: (n) => `See all ${n} videos`, lessVideos: 'See less', videoBy: 'Filmed during your session',
     sessionsTitle: 'Your calendar', noSessions: 'Your sessions with Andrés will appear here, with the weights for each exercise.', noDay: 'No session on this day.', myProg: 'My progress', noLoads: 'Your weights will appear here after your sessions with Andrés.', nextSession: 'Next session', at: 'at', set: 'Set',
     progressTitle: 'Your progress', daysActive: 'Active days (7 d)', streak: 'Current streak',
     days: (n) => `${n} day${n > 1 ? 's' : ''}`, doneMonth: 'Exercises done (30 d)', avgPain: 'Average pain (7 d)',
@@ -283,6 +286,14 @@ function tabSessions() {
         ${g.notes.map((n) => `<p class="exnote-v">${esc(n.note)}</p>`).join('')}</div>`).join('')}
     </article>`;
   }).join('');
+  const vids = S.cvideos || [];
+  const vcard = (v) => { const url = (S.cvUrls || {})[v.path]; return `<article class="card cv-card">
+      ${url ? `<video controls playsinline preload="metadata" src="${esc(url)}#t=0.1"></video>` : ''}
+      <div class="stack" style="gap:4px;padding:12px 14px 14px"><strong>${esc(v.title || v.exercise || t('myVideos'))}</strong>
+        <span class="small muted">${fmtDate(v.video_date, { weekday: 'short', day: 'numeric', month: 'short' })}${v.exercise && v.title ? ` · ${esc(v.exercise)}` : ''}</span>
+        ${v.note ? `<p class="exnote-v" style="margin:4px 0 0">${esc(v.note)}</p>` : ''}</div></article>`; };
+  const dayVids = vids.filter((v) => v.video_date === day);
+  const shownVids = S.allVids ? vids : vids.slice(0, 4);
   const nx = nextSession();
   const names = exerciseNames(S.ssets);
   if (!S.progEx || !names.includes(S.progEx)) S.progEx = names[0] || '';
@@ -295,7 +306,10 @@ function tabSessions() {
         <div class="card cal-card">${monthGrid(S.calMonth, S.sessions, day, S.lang)}</div>
         <div class="stack cal-day" style="gap:12px">
           <p class="eyebrow" style="margin:4px 2px 0">${fmtDate(day, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-          ${cards || `<p class="muted" style="margin:0 4px">${t('noDay')}</p>`}</div></div>
+          ${cards || (dayVids.length ? '' : `<p class="muted" style="margin:0 4px">${t('noDay')}</p>`)}
+          ${dayVids.map(vcard).join('')}</div></div>
+      ${vids.length ? `<p class="eyebrow" style="margin:10px 2px 0">${t('myVideos')} · ${vids.length}</p><div class="cv-grid">${shownVids.map(vcard).join('')}</div>
+        ${vids.length > 4 ? `<button class="btn outline small" data-allvids>${S.allVids ? t('lessVideos') : t('allVideos', vids.length)}</button>` : ''}` : ''}
       <div class="card stack" style="margin-top:6px"><strong>${t('myProg')}</strong>
         ${names.length ? `<select class="input" data-progex aria-label="${t('myProg')}">${names.map((n) => `<option ${n === S.progEx ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>${perfPanel(prog, S.pMetric, S.lang)}`
           : `<p class="muted" style="margin:0">${t('noLoads')}</p>`}</div>
@@ -433,6 +447,9 @@ async function loadAll() {
   S.notes = n.data || [];
   const ss = await sb.from('session_sets').select('*').eq('client_id', uid).order('sort').order('set_no');
   S.ssets = ss.data || []; S.sessions = se.data || []; S.logs30 = l30.data || [];
+  const cv = await sb.from('client_videos').select('*').eq('client_id', uid).order('video_date', { ascending: false }).order('created_at', { ascending: false });
+  S.cvideos = cv.error ? [] : (cv.data || []);
+  S.cvUrls = { ...(S.cvUrls || {}), ...(await signedUrls('client-videos', S.cvideos.map((v) => v.path).filter((p) => !(S.cvUrls || {})[p]))) };
   const xn = await sb.from('session_exercise_notes').select('*').eq('client_id', uid);
   S.exnotes = xn.error ? [] : (xn.data || []).filter((x) => !x.private);
   render();
@@ -467,6 +484,7 @@ el.addEventListener('click', async (e) => {
   if (b.dataset.calNav) { S.calMonth = new Date(S.calMonth.getFullYear(), S.calMonth.getMonth() + +b.dataset.calNav, 1); return render(); }
   if (b.dataset.calDay) { S.calDay = b.dataset.calDay; return render(); }
   if (b.dataset.pmetric) { S.pMetric = b.dataset.pmetric; return render(); }
+  if (b.hasAttribute('data-allvids')) { S.allVids = !S.allVids; return render(); }
   if (b.id === 'b-install' && installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; return render(); }
   if (b.id === 'b-install-off') { try { localStorage.setItem('fbm-install-off', '1'); } catch (_) {} return render(); }
   if (b.dataset.tab) { if (S.tab !== b.dataset.tab) history.pushState({ fbmTab: b.dataset.tab }, ''); S.tab = b.dataset.tab; window.scrollTo(0, 0); return render(); }

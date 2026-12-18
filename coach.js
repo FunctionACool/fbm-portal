@@ -1,8 +1,9 @@
 // Panneau coach · Functional Body Method (mobile d'abord, français)
-import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612181205';
-import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612181205';
-import { monthGrid, groupSets, progression, perfPanel, fmtMetric, exerciseNames, fmtW, COMMON_LIFTS } from './calendar.js?v=202612181205';
-import { BOOKING_URL } from './config.js?v=202612181205';
+import { sb, configured, esc, daysAgo, localDate, LOGO, WORDMARK } from './lib.js?v=202612181219';
+import { fmtDur, fmtDelta, planStats, DAYS, PALETTE, inkOn } from './workouts.js?v=202612181219';
+import { monthGrid, groupSets, progression, perfPanel, fmtMetric, exerciseNames, fmtW, COMMON_LIFTS } from './calendar.js?v=202612181219';
+import { BOOKING_URL } from './config.js?v=202612181219';
+import { MAX_UPLOAD, canCompress, compressVideo, uploadWithProgress, signedUrls } from './video-tools.js?v=202612181219';
 
 const el = document.getElementById('app');
 const dlg = document.getElementById('dlg');
@@ -98,6 +99,7 @@ async function loadClient(id) {
   S.ssets = ss.data || [];
   const xn = await sb.from('session_exercise_notes').select('*').eq('client_id', id);
   S.exnotes = xn.error ? [] : (xn.data || []);
+  await loadClientVideos(id, false);
   render();
 }
 
@@ -223,9 +225,9 @@ function viewClient() {
   const c = S.clients.find((x) => x.id === S.selected);
   if (!c) { S.view = 'clients'; return viewClients(); }
   const st = clientStats(c.id, S.logs);
-  const tabs = [['wk', 'Entraîn.'], ['exos', 'Exercices'], ['notes', 'Notes'], ['sessions', 'Calendrier'], ['progress', 'Progrès'], ['infos', 'Infos']]
+  const tabs = [['wk', 'Entraîn.'], ['exos', 'Exercices'], ['notes', 'Notes'], ['sessions', 'Calendrier'], ['videos', 'Vidéos'], ['progress', 'Progrès'], ['infos', 'Infos']]
     .map(([k, l]) => `<button data-ctab="${k}" ${S.ctab === k ? 'aria-current="page"' : ''}>${l}</button>`).join('');
-  const body = { wk: cWorkouts, notes: cNotes, exos: cExos, sessions: cSessions, progress: cProgress, infos: cInfos }[S.ctab](c, st);
+  const body = { wk: cWorkouts, notes: cNotes, exos: cExos, sessions: cSessions, videos: cVideos, progress: cProgress, infos: cInfos }[S.ctab](c, st);
   return header(esc(c.full_name || c.email), esc(c.programme_title || c.email || (c.pending ? 'Fiche sans compte' : '')), true)
     + `<div class="ctabs">${tabs}</div><div class="section">${msgBox()}${pendingBanner(c)}${body}</div>`;
 }
@@ -548,10 +550,13 @@ el.addEventListener('click', async (ev) => {
     await sb.from('sessions').delete().eq('id', b.dataset.delSession);
     return loadClient(S.selected);
   }
+  if (b.dataset.cvvis) return toggleVideo(b.dataset.cvvis);
+  if (b.dataset.cvdel) return deleteVideo(b.dataset.cvdel);
   if (b.dataset.inviteClient) return inviteClient(S.clients.find((x) => x.id === b.dataset.inviteClient));
   if (b.dataset.deleteClient) {
     const c = S.clients.find((x) => x.id === b.dataset.deleteClient);
-    if (!confirm(`Supprimer définitivement ${c.full_name || c.email}, son programme, ses notes, ses séances et tout son historique ?`)) return;
+    if (!confirm(`Supprimer définitivement ${c.full_name || c.email}, son programme, ses notes, ses séances, ses vidéos et tout son historique ?`)) return;
+    if (S.selected === c.id && S.cvideos.length) await sb.storage.from('client-videos').remove(S.cvideos.map((v) => v.path));
     await sb.from('profiles').delete().eq('id', c.id);
     if (c.email) await sb.from('invites').delete().eq('email', c.email);
     S.selected = null; S.view = 'clients';
@@ -629,6 +634,7 @@ el.addEventListener('submit', async (ev) => {
     done(error, 'Plan mis à jour.');
     return loadBase();
   }
+  if (f.id === 'f-cvideo') { await uploadClientVideos(f); return; }
   if (f.id === 'f-pendmail') {
     const email = f.email.value.trim().toLowerCase();
     const c = S.clients.find((x) => x.id === S.selected);
@@ -1454,4 +1460,120 @@ async function saveLift(f) {
     S.liftEdit = null; S.msg = 'Exercice mis à jour.'; S.err = false;
   }
   render();
+}
+
+// =====================================================================
+// Vidéos du client (depuis la galerie du téléphone)
+// =====================================================================
+S.cvideos = []; S.cvUrls = {}; S.needMig11 = false; S.cvBusy = false;
+
+async function loadClientVideos(id, rerender = true) {
+  const r = await sb.from('client_videos').select('*').eq('client_id', id).order('video_date', { ascending: false }).order('created_at', { ascending: false });
+  S.needMig11 = !!r.error; S.cvideos = r.data || [];
+  const missing = S.cvideos.map((v) => v.path).filter((p) => !S.cvUrls[p]);
+  if (missing.length) Object.assign(S.cvUrls, await signedUrls('client-videos', missing));
+  if (rerender) render();
+}
+
+const mb = (n) => (n ? `${(n / 1048576).toFixed(n > 10 * 1048576 ? 0 : 1)} Mo` : '');
+
+function cVideos(c) {
+  if (S.needMig11) return '<p class="msg err">Action requise : exécutez le SQL « migration-011 » dans Supabase pour activer les vidéos des clients.</p>';
+  const lifts = [...new Set([...S.lifts.map((l) => l.name), ...exerciseNames(S.ssets)])];
+  const card = (v) => {
+    const url = S.cvUrls[v.path];
+    return `<article class="card cv-card">
+      ${url ? `<video controls playsinline preload="metadata" src="${esc(url)}#t=0.1"></video>` : '<div class="cv-ph">Vidéo en préparation…</div>'}
+      <div class="stack" style="gap:6px;padding:12px 14px 14px">
+        <div class="row" style="flex-wrap:nowrap;gap:8px;align-items:flex-start"><strong style="flex:1;min-width:0">${esc(v.title || v.exercise || 'Vidéo')}</strong>
+          <span class="tag ${v.visible ? '' : 'tag-private'}">${v.visible ? 'Visible' : '🔒 Privée'}</span></div>
+        <span class="small muted">${fmtDate(v.video_date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}${v.exercise && v.title ? ` · ${esc(v.exercise)}` : ''}${v.size_bytes ? ` · ${mb(v.size_bytes)}` : ''}</span>
+        ${v.note ? `<p class="exnote-v" style="margin:2px 0 0">${esc(v.note)}</p>` : ''}
+        <div class="row" style="gap:8px;margin-top:4px"><button class="btn outline small" data-cvvis="${v.id}" style="flex:1">${v.visible ? 'Rendre privée' : 'Montrer au client'}</button>
+          <button class="btn danger small" data-cvdel="${v.id}" aria-label="Supprimer la vidéo">Supprimer</button></div></div></article>`;
+  };
+  return `<form id="f-cvideo" class="card stack" style="gap:12px">
+      <strong>Ajouter des vidéos de ${esc(first(c))}</strong>
+      <label class="cv-pick" for="cv-file"><span class="cv-ico" aria-hidden="true">🎬</span><span><strong>Choisir dans la galerie</strong><br><span class="small muted" id="cv-picked">Une ou plusieurs vidéos</span></span></label>
+      <input id="cv-file" type="file" accept="video/*" multiple class="sr-only">
+      <div class="grid2s">
+        <div class="field"><label for="cv-date">Date</label><input class="input" id="cv-date" type="date" value="${localDate()}"></div>
+        <div class="field"><label for="cv-ex">Exercice</label><input class="input" id="cv-ex" list="cv-lifts" placeholder="ex. Squat" autocomplete="off"></div></div>
+      <datalist id="cv-lifts">${lifts.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
+      <div class="field"><label for="cv-title">Titre (facultatif)</label><input class="input" id="cv-title" placeholder="ex. Squat · avant correction"></div>
+      <div class="field"><label for="cv-note">Commentaire pour le client</label><textarea class="input" id="cv-note" rows="2" placeholder="Ce qui est bien, ce qu’on corrige…"></textarea></div>
+      <label class="chk"><input type="checkbox" id="cv-visible" checked> Visible par le client</label>
+      <div id="cv-prog" hidden><div class="planbar"><div id="cv-bar" style="width:0%"></div></div><p class="small" id="cv-status" role="status" style="margin:6px 0 0"></p></div>
+      <button class="btn" type="submit">Envoyer</button>
+      <p class="small muted" style="margin:0;line-height:1.5">Les vidéos de plus de 48 Mo sont compressées en 720p sur votre téléphone avant l’envoi : gardez l’écran allumé pendant ce temps.</p>
+    </form>
+    ${S.cvideos.length ? `<p class="eyebrow" style="margin:8px 2px 0">${S.cvideos.length} vidéo${S.cvideos.length > 1 ? 's' : ''}</p><div class="cv-grid">${S.cvideos.map(card).join('')}</div>`
+      : '<p class="muted" style="margin:4px 2px">Aucune vidéo pour l’instant.</p>'}`;
+}
+
+el.addEventListener('change', (ev) => {
+  if (ev.target.id !== 'cv-file') return;
+  const files = [...ev.target.files]; const out = el.querySelector('#cv-picked');
+  if (!out) return;
+  const tot = files.reduce((a, f) => a + f.size, 0);
+  out.textContent = files.length ? `${files.length === 1 ? files[0].name : `${files.length} vidéos`} · ${mb(tot)}${files.some((f) => f.size > MAX_UPLOAD) ? ' · sera compressée' : ''}` : 'Une ou plusieurs vidéos';
+});
+window.addEventListener('beforeunload', (e) => { if (S.cvBusy) { e.preventDefault(); e.returnValue = ''; } });
+
+async function uploadClientVideos(f) {
+  const btn = f.querySelector('button[type=submit]');
+  const files = [...f.querySelector('#cv-file').files];
+  const stop = (m, err = true) => { S.cvBusy = false; btn.disabled = false; f.querySelector('#cv-status').textContent = m; f.querySelector('#cv-status').style.color = err ? 'var(--warn)' : ''; };
+  f.querySelector('#cv-prog').hidden = false;
+  if (!files.length) return stop('Choisissez au moins une vidéo.');
+  const cid = S.selected;
+  const meta = { date: f.querySelector('#cv-date').value || localDate(), ex: f.querySelector('#cv-ex').value.trim(), title: f.querySelector('#cv-title').value.trim(),
+    note: f.querySelector('#cv-note').value.trim(), visible: f.querySelector('#cv-visible').checked };
+  S.cvBusy = true; btn.disabled = true;
+  const bar = f.querySelector('#cv-bar'), status = f.querySelector('#cv-status');
+  let lock = null; try { lock = await navigator.wakeLock?.request('screen'); } catch (_) {}
+  let ok = 0;
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i]; const tag = files.length > 1 ? ` (${i + 1}/${files.length})` : '';
+    let blob = file, type = file.type || 'video/mp4', ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+    try {
+      if (file.size > MAX_UPLOAD) {
+        if (!canCompress()) { stop(`« ${file.name} » fait ${mb(file.size)} : trop lourde (max 48 Mo) et ce navigateur ne peut pas la compresser. Coupez-la ou exportez-la en 720p.`); break; }
+        status.style.color = ''; status.textContent = `Compression en 720p${tag}… gardez l’écran allumé`;
+        const r = await compressVideo(file, { onProgress: (p) => { bar.style.width = `${Math.round(p * 50)}%`; } });
+        if (r.blob.size > MAX_UPLOAD) { stop(`« ${file.name} » reste trop lourde après compression (${mb(r.blob.size)}). Coupez-la en plusieurs parties.`); break; }
+        ({ blob, type, ext } = r);
+      }
+      const path = `${cid}/${crypto.randomUUID()}.${ext}`;
+      const base = file.size > MAX_UPLOAD ? 50 : 0;
+      status.style.color = ''; status.textContent = `Envoi${tag}… ${mb(blob.size)}`;
+      await uploadWithProgress('client-videos', path, blob.type ? blob : new Blob([blob], { type }), (p) => { bar.style.width = `${Math.round(base + p * (100 - base))}%`; });
+      const title = meta.title ? meta.title + (files.length > 1 ? ` ${i + 1}` : '') : '';
+      const { error } = await sb.from('client_videos').insert({ client_id: cid, video_date: meta.date, title, exercise: meta.ex, note: meta.note, path, visible: meta.visible, size_bytes: blob.size });
+      if (error) { await sb.storage.from('client-videos').remove([path]); throw error; }
+      ok++;
+    } catch (e) {
+      stop(/bucket|not found/i.test(e.message || '') ? 'Exécutez d’abord le SQL « migration-011 » dans Supabase.' : `Échec pour « ${file.name} » : ${e.message || e}`);
+      break;
+    }
+  }
+  try { await lock?.release(); } catch (_) {}
+  S.cvBusy = false;
+  if (ok) { S.msg = `${ok} vidéo${ok > 1 ? 's' : ''} ajoutée${ok > 1 ? 's' : ''}${meta.visible ? ` (visible${ok > 1 ? 's' : ''} par le client)` : ` (privée${ok > 1 ? 's' : ''})`}.`; S.err = false; await loadClientVideos(cid); }
+}
+
+async function toggleVideo(id) {
+  const v = S.cvideos.find((x) => x.id === id); if (!v) return;
+  const { error } = await sb.from('client_videos').update({ visible: !v.visible }).eq('id', id);
+  if (error) return flash(`Erreur : ${error.message}`, true);
+  v.visible = !v.visible; render();
+}
+
+async function deleteVideo(id) {
+  const v = S.cvideos.find((x) => x.id === id); if (!v) return;
+  if (!confirm(`Supprimer la vidéo « ${v.title || v.exercise || 'sans titre'} » ?`)) return;
+  await sb.storage.from('client-videos').remove([v.path]);
+  const { error } = await sb.from('client_videos').delete().eq('id', id);
+  if (error) return flash(`Erreur : ${error.message}`, true);
+  S.cvideos = S.cvideos.filter((x) => x.id !== id); S.msg = 'Vidéo supprimée.'; S.err = false; render();
 }

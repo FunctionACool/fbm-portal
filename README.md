@@ -60,6 +60,10 @@ Después de la 1h, pega `supabase/migration-009-modifier-courriel.sql` y pulsa *
 
 Pega `supabase/migration-010-posturo-rehab.sql` y pulsa **Run**. Activa el tercer tipo de entrenamiento (Posturo · Rehab) con lado (cada lado, izquierdo, derecho, alterno), tempo, mantenimiento y dolor antes / después de la sesión.
 
+### 1k. Videos de los clientes
+
+Pega `supabase/migration-011-videos-clients.sql` y pulsa **Run**. Crea el espacio privado « client-videos » (50 MB máx. por archivo) y la pestaña Vidéos del perfil: subes videos desde la galería del teléfono, el cliente ve solo los suyos marcados como visibles.
+
 ### 2. Publicar (GitHub Pages)
 1. Sube estos archivos a un repositorio (p. ej. `FunctionACool/fbm-portal`).
 2. **Settings → Pages**: Source = *Deploy from a branch*, rama `main`, carpeta `/ (root)`.
